@@ -1,0 +1,76 @@
+name: Build Windows EXE
+
+# Runs when you publish a Release on GitHub (or manually from the Actions tab).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Download FFmpeg (BtbN GPL build)
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $u = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
+          Invoke-WebRequest -Uri $u -OutFile ff.zip
+          Expand-Archive ff.zip -DestinationPath ff_tmp -Force
+          $d = Get-ChildItem ff_tmp -Directory | Select-Object -First 1
+          Move-Item $d.FullName ffmpeg
+
+      - name: Build the app with PyInstaller
+        run: >
+          pyinstaller --noconfirm --clean --windowed
+          --collect-data cv2 --collect-all faster_whisper --collect-all ctranslate2
+          --collect-all onnxruntime --collect-all tokenizers
+          --name VIBORYStudio --icon icon.ico app.py
+
+      - name: Add FFmpeg, fonts, filters and assets
+        shell: pwsh
+        run: |
+          $out = 'dist/VIBORYStudio'
+          Copy-Item luts   "$out/luts"   -Recurse
+          Copy-Item fonts  "$out/fonts"  -Recurse
+          Copy-Item ffmpeg "$out/ffmpeg" -Recurse
+          Copy-Item avatar.png, README_AR.txt, THIRD_PARTY.md $out
+          Compress-Archive -Path $out -DestinationPath VIBORYStudio-Windows.zip -CompressionLevel Optimal
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          $ver = "${{ github.ref_name }}" -replace '^v', ''
+          & $iscc "/DAppVersion=$ver" installer.iss
+
+      - name: Keep the files on the Actions page too
+        uses: actions/upload-artifact@v4
+        with:
+          name: VIBORYStudio-Windows
+          path: |
+            Output/VIBORYStudio-Setup.exe
+            VIBORYStudio-Windows.zip
+
+      - name: Attach to the Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Output/VIBORYStudio-Setup.exe
+            VIBORYStudio-Windows.zip
