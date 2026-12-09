@@ -50,7 +50,7 @@ except Exception:  # noqa
 APP_NAME = "VIBORY Studio"
 APP_LATIN = "VIBORY Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "1.1"
+VERSION = "1.2"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
@@ -135,6 +135,13 @@ QTableWidget::item:selected {{ background: rgba(229,16,30,0.3); }}
 QHeaderView::section {{ background: rgba(255,255,255,0.04); color: #8F8F98; border: none; padding: 6px;
                        font-weight: 800; }}
 QPushButton#Chip {{ padding: 5px 11px; font-size: 12px; border-radius: 8px; }}
+QToolButton#Reset {{ background: transparent; border: none; color: {ACCENT2}; font-size: 15px;
+    font-weight: 700; padding: 0 2px; min-width: 18px; }}
+QToolButton#Reset:hover {{ color: #FFFFFF; }}
+QToolButton#Reset:disabled {{ color: #3A3A42; }}
+QToolButton#CardReset {{ background: rgba(255,255,255,0.04); border: 1px solid #2A2A30; border-radius: 8px;
+    color: #B8B8C0; font-size: 11px; padding: 3px 8px; }}
+QToolButton#CardReset:hover {{ border-color: {ACCENT}; color: #FFFFFF; background: rgba(229,16,30,0.15); }}
 QPushButton#Seg {{ background: transparent; border: none; border-radius: 10px; padding: 8px 16px;
                   color: #8F8F98; font-weight: 800; }}
 QPushButton#Seg:hover {{ color: #FFFFFF; }}
@@ -214,6 +221,7 @@ def card(icon: str, title: str, subtitle: str = "", open_: bool = True) -> tuple
         sl.setWordWrap(True)
         col.addWidget(sl)
     hl.addLayout(col, 1)
+    f.head_lay = hl
     arrow = QLabel("▾" if open_ else "◂", objectName="CardArrow")
     hl.addWidget(arrow)
     body = QWidget()
@@ -230,6 +238,22 @@ def card(icon: str, title: str, subtitle: str = "", open_: bool = True) -> tuple
     head.mousePressEvent = toggle
     f.body = body
     return f, lay
+
+
+def add_card_reset(f, fn, tip="رجّع كل إعدادات هذي البطاقة للأساسي"):
+    """Small ↺ button in a card header that restores its defaults."""
+    b = QToolButton(objectName="CardReset")
+    b.setText("↺  ريست")
+    b.setCursor(Qt.PointingHandCursor)
+    b.setToolTip(tip)
+    b.clicked.connect(fn)
+    f.head_lay.insertWidget(f.head_lay.count() - 1, b)
+    return b
+
+
+def reset_sliders(widget):
+    for sl in widget.findChildren(LabeledSlider):
+        sl.reset()
 
 
 def card_of(w):
@@ -941,6 +965,12 @@ class LabeledSlider(QWidget):
         top.addWidget(self.title)
         top.addStretch(1)
         top.addWidget(self.val)
+        self.rst = QToolButton(objectName="Reset")
+        self.rst.setText("↺")
+        self.rst.setCursor(Qt.PointingHandCursor)
+        self.rst.setToolTip("رجّع القيمة الأساسية")
+        self.rst.clicked.connect(self.reset)
+        top.addWidget(self.rst)
         lay.addLayout(top)
         self.s = QSlider(Qt.Horizontal)
         self.s.setLayoutDirection(Qt.LeftToRight)
@@ -952,7 +982,15 @@ class LabeledSlider(QWidget):
 
     def _on(self, _):
         self.val.setText(self.fmt(self.value()))
+        self._dirty()
         self.changed.emit()
+
+    def _dirty(self):
+        if hasattr(self, "rst"):
+            self.rst.setEnabled(self.s.value() != int(round(float(self.default) * self.scale)))
+
+    def reset(self):
+        self.setValue(self.default)
 
     def value(self) -> float:
         return self.s.value() / self.scale
@@ -962,11 +1000,12 @@ class LabeledSlider(QWidget):
             self.s.blockSignals(True)
         self.s.setValue(int(round(float(v) * self.scale)))
         self.val.setText(self.fmt(self.value()))
+        self._dirty()
         if silent:
             self.s.blockSignals(False)
 
     def mouseDoubleClickEvent(self, e):
-        self.setValue(self.default)
+        self.reset()
 
 
 # --------------------------------------------------------------------------
@@ -3258,6 +3297,7 @@ class MainWindow(QMainWindow):
         self.face_pad = LabeledSlider("وسّع التحديد (يشمل إطارك واسمك)", 0, 0.4, 0.0, fmt=pct,
                                       tip="لو إطار OBS حقك أو اسمك طالع برا المربع، كبّر هذا")
         c.addWidget(self.face_pad)
+        add_card_reset(f, self.face_pad.reset, "رجّع توسيع التحديد للأساسي")
         lay.addWidget(f)
 
         # colour
@@ -3281,6 +3321,8 @@ class MainWindow(QMainWindow):
         self.gamma = LabeledSlider("الظلال (Gamma)", 0.7, 1.4, 1.0, tip="أعلى = يفتح المناطق الغامقة")
         for w in (self.lut_str, self.contrast, self.bright, self.sat, self.vib, self.gamma):
             c.addWidget(w)
+        add_card_reset(f, lambda _=False, w=f: reset_sliders(w),
+                       "رجّع قوة الفلتر والتباين والسطوع وباقي الألوان للأساسي (الفلتر نفسه يبقى)")
         lay.addWidget(f)
 
         # audio
@@ -3292,6 +3334,7 @@ class MainWindow(QMainWindow):
         self.audio_empty = QLabel("أضف مقطع عشان أعرض تراكات الصوت", objectName="Muted")
         self.audio_lay.addWidget(self.audio_empty)
         c.addWidget(self.audio_wrap)
+        add_card_reset(f, self._reset_audio, "رجّع كل التراكات 100% وشغّالة")
         lay_a.addWidget(f)
 
         # background music
@@ -3332,6 +3375,7 @@ class MainWindow(QMainWindow):
         c.addWidget(self.music_box)
         self.music_box.hide()
         self.music_name = ""
+        add_card_reset(f, self._reset_music, "رجّع إعدادات الموسيقى للأساسي (الأغنية تبقى)")
         lay_a.addWidget(f)
         nx3 = QPushButton("التالي: التصدير  ←", objectName="Accent")
         nx3.clicked.connect(lambda: self.set_page(4))
@@ -3344,6 +3388,7 @@ class MainWindow(QMainWindow):
                                      tip="يعطي إحساس واقعي سينمائي للمقطع.\n"
                                          "(مو DLSS 5 — هذا تأثير على الفيديو نفسه)")
         c.addWidget(self.realism)
+        add_card_reset(f, self.realism.reset)
         lay.addWidget(f)
 
         # clarity
@@ -3355,6 +3400,7 @@ class MainWindow(QMainWindow):
                                    tip="نفس فكرة FidelityFX CAS — تحدّد التفاصيل بدون هالات")
         c.addWidget(self.denoise)
         c.addWidget(self.sharp)
+        add_card_reset(f, lambda _=False, w=f: reset_sliders(w))
         lay.addWidget(f)
 
         # layout
@@ -3459,6 +3505,10 @@ class MainWindow(QMainWindow):
         self.face_str = LabeledSlider("قوة فلتر الكاميرا", 0, 2, 0.7, fmt=pct)
         ccl.addWidget(self.face_str)
         c.addWidget(self.cam_color_box)
+        self.layout_card = f
+        add_card_reset(f, self._reset_layout,
+                       "رجّع إعدادات الشكل للأساسي (حجم ومكان الكام واللعب).\n"
+                       "وتقدر بعد تختار نفس الشكل مرة ثانية من القائمة")
         lay.addWidget(f)
 
         # text & logos
@@ -3520,6 +3570,12 @@ class MainWindow(QMainWindow):
                    self.cam_border):
             cb.currentIndexChanged.connect(self.schedule_preview)
         self.layout_cb.currentIndexChanged.connect(self._update_visibility)
+        self._layout_switched = False
+        def _sw(*_):
+            self._layout_switched = True
+            QTimer.singleShot(0, lambda: setattr(self, "_layout_switched", False))
+        self.layout_cb.currentIndexChanged.connect(_sw)
+        self.layout_cb.activated.connect(self._layout_activated)
         self.protect.toggled.connect(self._update_visibility)
         self.lut.currentIndexChanged.connect(self._sync_library_selection)
         self._fill_luts()
@@ -4976,6 +5032,34 @@ class MainWindow(QMainWindow):
             self.facecam_rect = dlg.rect()
             self.face_msg.setText("تم تحديد الفيس كام يدويًا ✓")
             self.schedule_preview()
+
+    def _layout_activated(self, *_):
+        # picking the SAME layout again = restore its default settings
+        if not self._layout_switched:
+            self._reset_layout()
+        self._layout_switched = False
+
+    def _reset_layout(self, *_):
+        reset_sliders(self.layout_card)
+        self.face_pos.setCurrentIndex(0)
+        if not self.cam_overlay["name"]:
+            self.cam_border.setCurrentIndex(0)
+        self.schedule_preview()
+
+    def _reset_music(self, *_):
+        for w in (self.music_vol, self.music_start, self.music_fin, self.music_fout):
+            w.reset()
+        self.music_loop.set_now(True)
+        self.music_duck.set_now(False)
+        self.schedule_live()
+
+    def _reset_audio(self, *_):
+        for row in getattr(self, "audio_rows", []):
+            row.toggle.set_now(True)
+            row.slider.setEnabled(True)
+            row.slider.setValue(1.0, silent=True)
+        self.audio_vols = [1.0] * len(self.audio_vols)
+        self.schedule_live()
 
     def _update_visibility(self, *_):
         lay = self.layout_cb.currentData()
