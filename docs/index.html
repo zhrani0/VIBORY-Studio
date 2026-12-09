@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VIBORY Studio</title>
 <meta name="claude:search" content="صفحة تعريفية وموقع تحميل لبرنامج VIBORY Studio لتحسين ومونتاج مقاطع الألعاب لتيك توك وإنستقرام. فيها زر تحميل مباشر لملف التثبيت، وشرح المميزات وأشكال الفيديو العمودي والأسئلة الشائعة. تصميم داكن أسود وأحمر بطابع واجهة ألعاب.">
-<meta name="description" content="VIBORY Studio — برنامج مجاني لويندوز يخلّي كلبات وارزون حقتك تطلع بجودة تبهر: فلاتر، واقعية، فيس كام، مونتاج سريع، كابشن عربي، ولقط أكشن تلقائي.">
+<meta name="description" content="VIBORY Studio — برنامج مجاني لويندوز يحوّل تسجيلات ألعابك لمقاطع توقف السكرول: فلاتر، واقعية، فيس كام، مونتاج سريع، كابشن عربي، ولقط أكشن تلقائي.">
 <meta property="og:title" content="VIBORY Studio">
-<meta property="og:description" content="خلّ كلباتك تطلع بجودة تخلي الناس تقول واو">
+<meta property="og:description" content="استوديو المونتاج لصنّاع محتوى الألعاب — مجاني لويندوز">
 <meta property="og:image" content="screenshot.png">
 <link rel="icon" href="avatar.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -57,7 +57,7 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
   <div class="wrap">
     <a class="logo" href="#top"><img src="avatar.png" alt=""><span>VIBORY<small>STUDIO</small></span></a>
     <div class="links">
-      <a href="#features">المميزات</a><a href="#layouts">الأشكال</a><a href="#how">طريقة الاستخدام</a><a href="#faq">الأسئلة</a>
+      <a href="#compare">قبل / بعد</a><a href="#features">المميزات</a><a href="#layouts">الأشكال</a><a href="#how">طريقة الاستخدام</a><a href="#faq">الأسئلة</a>
     </div>
     <a class="btn b-red dl" href="#">تحميل مجاني</a>
   </div>
@@ -72,9 +72,14 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
 .tag i{width:8px;height:8px;border-radius:50%;background:var(--hot);box-shadow:0 0 10px var(--hot);animation:pulse 1.6s infinite}
 @keyframes pulse{50%{opacity:.3}}
 .hero h1{font-size:clamp(38px,5.6vw,68px);font-weight:900;margin:18px 0 0;line-height:1.08}
+.hero h1.brand{font-size:clamp(52px,8.4vw,104px);letter-spacing:-1px;line-height:.95;text-align:right}
+.hero h1.brand span{display:block;font-size:.5em;letter-spacing:.42em;margin-top:6px}
+.sub{font:700 clamp(20px,2.4vw,28px) Alexandria,sans-serif;margin:18px 0 0;color:#fff}
 .hero h1 span{color:var(--hot);text-shadow:0 0 30px rgba(229,16,30,.55)}
 .hero .lead{font-size:18px}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.games{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:18px;font-size:14px;color:var(--mute)}
+.games b{font:600 13px Alexandria,sans-serif;color:#E8E8EC;padding:5px 11px;border-radius:8px;background:#141418;border:1px solid #26262D}
 .meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--mute);font-size:14px}
 .meta b{color:#fff;font-weight:600}
 .shot{position:relative;transform:perspective(1400px) rotateY(9deg) rotateX(3deg);transition:transform .5s}
@@ -90,8 +95,10 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
   <div class="wrap hgrid">
     <div>
       <span class="tag"><i></i>نسخة <b class="ver">1.2</b> — تحديث تلقائي من داخل البرنامج</span>
-      <h1>كلباتك تستاهل تطلع <span>بجودة تخلّي الناس تقول واو</span></h1>
-      <p class="lead">VIBORY Studio برنامج لويندوز يحسّن مقاطع وارزون وأي لعبة ثانية: فلاتر سينمائية، وضع واقعية، فيس كام محمي، شكل ستريم عمودي جاهز للتيك توك، مونتاج سريع، كابشن عربي تلقائي، ويلقط لك لحظات الأكشن لحاله.</p>
+      <h1 class="brand" dir="ltr">VIBORY <span>STUDIO</span></h1>
+      <p class="sub">استوديو المونتاج لصنّاع محتوى الألعاب</p>
+      <p class="lead">VIBORY Studio ياخذ تسجيل لعبتك من OBS، ويطلّعه لك عمودي وجاهز للتيك توك والريلز والشورتس: ألوان سينمائية، كام بإطارك، كابشن عربي، ولحظات الأكشن ينقّيها لك لحاله.</p>
+      <div class="games"><span>يشتغل مع أي لعبة:</span><b>Warzone</b><b>Fortnite</b><b>Valorant</b><b>Apex</b><b>CS2</b><b>GTA V</b><b>FIFA</b><b>+ أي لعبة</b></div>
       <div class="cta">
         <a class="btn b-red dl" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>حمّل البرنامج — Setup</a>
         <a class="btn b-wa" href="#features">شوف وش يسوي ←</a>
@@ -137,10 +144,59 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
 @media(max-width:900px){.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.fgrid{grid-template-columns:minmax(0,1fr)}.f.big{grid-column:auto}}
 </style>
+<style>
+.ba-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(24px,4vw,56px);align-items:center}
+.ba{position:relative;aspect-ratio:16/9;border-radius:18px;overflow:hidden;border:1px solid #2A2A31;box-shadow:0 30px 70px -25px #000,0 0 60px -20px rgba(229,16,30,.5);user-select:none;touch-action:none;cursor:ew-resize;--p:50%}
+.scene{position:absolute;inset:0;background:
+  radial-gradient(circle at 78% 22%,rgba(255,214,150,.95) 0 4%,rgba(255,170,90,.5) 9%,transparent 24%),
+  linear-gradient(180deg,#F2A15A 0%,#D9733F 30%,#7A4A4A 46%,#2D4A57 58%,#1B2B32 100%)}
+.scene .m1,.scene .m2,.scene .bld,.scene .gun,.scene .x{position:absolute}
+.scene .m1{inset:auto 0 30% 0;height:30%;z-index:1;background:#3B3443;clip-path:polygon(0 100%,0 55%,12% 30%,22% 50%,35% 15%,48% 45%,60% 25%,74% 55%,86% 35%,100% 60%,100% 100%)}
+.scene .m2{inset:auto 0 0 0;height:38%;z-index:1;background:linear-gradient(#22303A,#121A20)}
+.scene .bld{bottom:52%;height:22%;width:7%;z-index:0;background:linear-gradient(#2A3440,#161D24);box-shadow:inset 0 0 0 2px rgba(255,190,120,.12)}
+.scene .bld i{position:absolute;inset:16% 22%;background:repeating-linear-gradient(0deg,rgba(255,200,120,.7) 0 5px,transparent 5px 14px);opacity:.6}
+.scene .gun{z-index:2;bottom:-4%;left:30%;width:44%;height:42%;background:linear-gradient(160deg,#4A4F55,#1C1F23 60%);clip-path:polygon(18% 100%,30% 40%,62% 22%,100% 30%,100% 48%,70% 50%,52% 100%);filter:drop-shadow(0 -2px 0 rgba(255,190,130,.35))}
+.scene .x{z-index:2;left:36%;top:46%;width:26px;height:26px;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 12px rgba(255,79,90,.8)}
+.scene .x::after{content:"";position:absolute;inset:10px;background:var(--hot);border-radius:50%}
+.after{filter:saturate(1.45) contrast(1.18) brightness(1.04)}
+.before{filter:saturate(.55) contrast(.82) brightness(.92) blur(.7px);clip-path:inset(0 0 0 var(--p))}
+.knob{position:absolute;top:0;bottom:0;left:var(--p);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 14px rgba(0,0,0,.8)}
+.knob::after{content:"⟷";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:var(--red);color:#fff;display:grid;place-items:center;font-size:20px;box-shadow:0 6px 20px rgba(0,0,0,.6)}
+.lbl{position:absolute;top:14px;padding:4px 12px;border-radius:8px;background:rgba(0,0,0,.6);font:700 13px Alexandria;backdrop-filter:blur(6px)}
+.lbl.l{left:14px;color:var(--hot)}.lbl.r{right:14px;color:#ccc}
+.ba input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0}
+.ba:has(input:focus-visible){outline:3px solid var(--hot);outline-offset:3px}
+.ticks{display:grid;gap:12px;margin:22px 0 0;padding:0;list-style:none}
+.ticks li{display:flex;gap:12px;align-items:flex-start;color:#D8D8DE}
+.ticks li::before{content:"";flex:none;width:20px;height:20px;margin-top:4px;border-radius:6px;background:var(--red);box-shadow:0 0 14px rgba(229,16,30,.6);clip-path:polygon(14% 52%,0 66%,38% 100%,100% 22%,86% 8%,38% 72%)}
+@media(max-width:900px){.ba-grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" id="compare">
+  <div class="wrap ba-grid">
+    <div>
+      <h2>اسحب وشوف الفرق بعينك</h2>
+      <p class="lead">التسجيل العادي يطلع باهت ومسطّح. البرنامج يرجّع للعبة ألوانها وعمقها، وتشوف النتيجة قبل/بعد وأنت تعدّل.</p>
+      <ul class="ticks">
+        <li>ألوان أقوى وأوضح بدون ما تحترق</li>
+        <li>حدة ذكية تطلع التفاصيل البعيدة</li>
+        <li>وجهك في الكام يبقى طبيعي 100%</li>
+      </ul>
+    </div>
+    <div class="ba" id="ba">
+      <div class="scene after"><span class="bld" style="left:14%"><i></i></span><span class="bld" style="left:27%;height:30%"><i></i></span><span class="m1"></span><span class="m2"></span><span class="gun"></span><span class="x"></span></div>
+      <div class="scene before"><span class="bld" style="left:14%"><i></i></span><span class="bld" style="left:27%;height:30%"><i></i></span><span class="m1"></span><span class="m2"></span><span class="gun"></span><span class="x"></span></div>
+      <span class="knob"></span>
+      <span class="lbl l">بعد ✨</span><span class="lbl r">قبل</span>
+      <input type="range" min="0" max="100" value="50" aria-label="قارن قبل وبعد">
+    </div>
+  </div>
+  <p class="wrap" style="margin-top:14px;color:var(--mute);font-size:13px">رسمة توضيحية للفكرة — جرّب البرنامج على مقاطعك وشوف الفرق الحقيقي.</p>
+</section>
+
 <section class="band" id="features">
   <div class="wrap">
-    <h2>كل اللي تحتاجه عشان كلبك ينفجر</h2>
-    <p class="lead">برنامج واحد بدل خمسة. تسحب المقطع، تختار الستايل، وتصدّر.</p>
+    <h2>كل اللي يحتاجه صانع محتوى الألعاب، في برنامج واحد</h2>
+    <p class="lead">بدل ما تتنقل بين خمس برامج: فلاتر هنا، وقص هناك، وكابشن في موقع ثالث. كله صار في مكان واحد، وبالعربي.</p>
     <div class="fgrid">
       <div class="f big"><span class="new">جديد</span><div class="em">⚡</div><h3>لقط الأكشن تلقائيًا</h3><p>البرنامج يسمع المقطع ويعرف وين الرمي والكلات، ويقصّها ويحطها في المونتاج لحاله. ساعة لعب تصير كلب 30 ثانية بضغطة.</p></div>
       <div class="f"><span class="new">جديد</span><div class="em">💥</div><h3>إفكتات الكلات</h3><p>زووم، هزة، فلاش، وسلو موشن على لحظة الكل بالضبط.</p></div>
@@ -195,7 +251,7 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
 </style>
 <section class="band" id="how">
   <div class="wrap">
-    <h2>ثلاث خطوات وكلبك جاهز</h2>
+    <h2>ثلاث خطوات، وكلبك جاهز للنشر</h2>
     <div class="steps">
       <div class="step"><h3>اسحب مقاطعك</h3><p>MP4 أو MKV أو MOV من OBS مباشرة، بكل تراكات الصوت.</p></div>
       <div class="step"><h3>اختار الستايل</h3><p>فلتر، شكل، نصوص، وكابشن. وتشوف النتيجة قبل/بعد على طول.</p></div>
@@ -217,8 +273,6 @@ nav .btn{min-height:42px;padding:0 18px;font-size:14px}
   <div class="wrap">
     <h2>أسئلة تتكرر</h2>
     <div class="faq">
-      <details><summary>هل البرنامج يسبب باند في وارزون؟</summary><p>لا. البرنامج ما يلمس اللعبة أبد — يشتغل على المقطع بعد التسجيل، مو مثل ReShade اللي يركب على اللعبة.</p></details>
-      <details><summary>وش أحتاج عشان يشتغل؟</summary><p>ويندوز 10 أو 11. كرت NVIDIA يخلي التصدير أسرع بوايد، بس البرنامج يشتغل بدونه على المعالج.</p></details>
       <details><summary>ويندوز يقول «Windows protected your PC»؟</summary><p>طبيعي لأي برنامج جديد. اضغط «More info» بعدين «Run anyway» وكمّل التثبيت.</p></details>
       <details><summary>كيف أحدّث البرنامج؟</summary><p>أول ما ينزل تحديث يطلع لك زر «تحديث» فوق في البرنامج. تضغطه ويحمّل ويثبّت لحاله، ومشاريعك وإعداداتك تبقى.</p></details>
       <details><summary>أقدر أستخدم إطار الفيس كام حقي من OBS؟</summary><p>إيه، ارفعه PNG أو WEBM متحرك، والبرنامج يلقى الفتحة الشفافة ويحط الكام داخلها تلقائيًا.</p></details>
@@ -242,8 +296,8 @@ footer a{text-decoration:none}footer a:hover{color:#fff}
 <section class="band final">
   <div class="wrap">
     <img src="avatar.png" alt="شعار VIBORY">
-    <h2>جاهز تخلي كلباتك تطلع غير؟</h2>
-    <p class="lead" style="margin-inline:auto">مجاني بالكامل، بدون اشتراك وبدون علامة مائية.</p>
+    <h2>كلبك الجاي يستاهل يطلع غير</h2>
+    <p class="lead" style="margin-inline:auto">مجاني بالكامل، بدون اشتراك، وبدون علامة مائية على مقاطعك.</p>
     <div class="cta">
       <a class="btn b-red dl" href="#">حمّل البرنامج — Setup</a>
       <a class="btn b-wa gh" href="#" target="_blank" rel="noopener">المشروع على GitHub</a>
@@ -273,6 +327,12 @@ footer a{text-decoration:none}footer a:hover{color:#fff}
   set(".dl", `${base}/download/VIBORYStudio-Setup.exe`);
   set(".zip", `${base}/download/VIBORYStudio-Windows.zip`);
   set(".gh", `https://github.com/${REPO}`);
+  const ba = document.getElementById("ba");
+  if (ba) {
+    const r = ba.querySelector("input");
+    const upd = () => ba.style.setProperty("--p", r.value + "%");
+    r.addEventListener("input", upd); upd();
+  }
   document.querySelectorAll(".yr").forEach(e => e.textContent = new Date().getFullYear());
   fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
     .then(r => r.ok ? r.json() : null)
