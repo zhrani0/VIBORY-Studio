@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VIBORY Studio</title>
+<meta name="claude:search" content="صفحة تعريفية وموقع تحميل لبرنامج VIBORY Studio لتحسين ومونتاج مقاطع الألعاب لتيك توك وإنستقرام. فيها زر تحميل مباشر لملف التثبيت، وشرح المميزات وأشكال الفيديو العمودي والأسئلة الشائعة. تصميم داكن أسود وأحمر بطابع واجهة ألعاب.">
+<meta name="description" content="VIBORY Studio — برنامج مجاني لويندوز يخلّي كلبات وارزون حقتك تطلع بجودة تبهر: فلاتر، واقعية، فيس كام، مونتاج سريع، كابشن عربي، ولقط أكشن تلقائي.">
+<meta property="og:title" content="VIBORY Studio">
+<meta property="og:description" content="خلّ كلباتك تطلع بجودة تخلي الناس تقول واو">
+<meta property="og:image" content="screenshot.png">
+<link rel="icon" href="avatar.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;700;800;900&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: brash, confident gamer-creator, short Saudi lines
+   IDEA: the page behaves like a game HUD — corner brackets, kill-feed ticks, a red reticle
+   PICTURE: the real app on a tilted monitor + four phones showing the vertical layouts it makes
+   COLOUR/TYPE: near-black #08080A, VIBORY red #E5101E, hot #FF4F5A; Alexandria display + IBM Plex Sans Arabic
+   LAYOUT: sticky nav, hero, proof strip, features, layouts, steps, FAQ, footer */
+:root{color-scheme:dark;--bg:#08080A;--bg2:#0F0F13;--card:#131318;--line:#24242B;--ink:#F4F4F6;--mute:#9A9AA6;--red:#E5101E;--hot:#FF4F5A;--deep:#5A0C12}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.7 "IBM Plex Sans Arabic",Tahoma,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Alexandria,"IBM Plex Sans Arabic",sans-serif;line-height:1.15;margin:0;text-wrap:balance}
+h2{font-size:clamp(28px,4vw,44px);font-weight:800}
+a{color:inherit}
+.wrap{max-width:1200px;margin:0 auto;padding:0 max(4vw,16px)}
+.band{padding:clamp(56px,8vw,110px) 0}
+.lead{color:var(--mute);font-size:17px;max-width:62ch;margin:14px 0 0}
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 26px;border-radius:14px;font:700 16px Alexandria,sans-serif;text-decoration:none;transition:transform .15s,box-shadow .2s,background .2s;white-space:nowrap}
+.btn:hover{transform:translateY(-2px)}
+.btn:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.b-red{background:linear-gradient(135deg,var(--red),#B00B16);color:#fff;box-shadow:0 10px 30px -8px rgba(229,16,30,.7)}
+.b-red:hover{box-shadow:0 14px 40px -6px rgba(229,16,30,.9)}
+.b-wa{background:#141418;color:#fff;border:1px solid #2C2C33}
+.b-wa:hover{background:#1A1A20;border-color:var(--red)}
+.ico{width:20px;height:20px;flex:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<style>
+nav{position:sticky;top:0;z-index:20;background:rgba(8,8,10,.82);backdrop-filter:blur(14px);border-bottom:1px solid #1A1A20}
+nav .wrap{display:flex;align-items:center;gap:22px;height:70px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font:900 19px Alexandria,sans-serif;letter-spacing:.5px}
+.logo img{width:40px;height:40px;border-radius:50%;box-shadow:0 0 0 2px var(--red),0 0 20px rgba(229,16,30,.5)}
+.logo small{display:block;font:600 10px Alexandria;letter-spacing:4px;color:var(--hot);margin-top:-4px}
+.links{display:flex;gap:4px;margin-inline-start:auto;overflow-x:auto}
+.links a{color:var(--mute);text-decoration:none;padding:10px 12px;border-radius:10px;font-size:15px;white-space:nowrap}
+.links a:hover{color:#fff;background:#16161B}
+nav .btn{min-height:42px;padding:0 18px;font-size:14px}
+@media(max-width:860px){.links{display:none}nav .btn{margin-inline-start:auto}}
+</style>
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#top"><img src="avatar.png" alt=""><span>VIBORY<small>STUDIO</small></span></a>
+    <div class="links">
+      <a href="#features">المميزات</a><a href="#layouts">الأشكال</a><a href="#how">طريقة الاستخدام</a><a href="#faq">الأسئلة</a>
+    </div>
+    <a class="btn b-red dl" href="#">تحميل مجاني</a>
+  </div>
+</nav>
+
+<style>
+.hero{position:relative;padding:clamp(40px,6vw,80px) 0 clamp(50px,7vw,90px);overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-20% -10% auto auto;width:900px;height:900px;background:radial-gradient(closest-side,rgba(229,16,30,.32),transparent 70%);pointer-events:none}
+.hero::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 4px);pointer-events:none}
+.hgrid{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:clamp(28px,4vw,60px);align-items:center}
+.tag{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border:1px solid rgba(229,16,30,.45);background:rgba(229,16,30,.1);border-radius:99px;font-size:14px;color:#FFB3B8}
+.tag i{width:8px;height:8px;border-radius:50%;background:var(--hot);box-shadow:0 0 10px var(--hot);animation:pulse 1.6s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.hero h1{font-size:clamp(38px,5.6vw,68px);font-weight:900;margin:18px 0 0;line-height:1.08}
+.hero h1 span{color:var(--hot);text-shadow:0 0 30px rgba(229,16,30,.55)}
+.hero .lead{font-size:18px}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:22px;color:var(--mute);font-size:14px}
+.meta b{color:#fff;font-weight:600}
+.shot{position:relative;transform:perspective(1400px) rotateY(9deg) rotateX(3deg);transition:transform .5s}
+.shot:hover{transform:perspective(1400px) rotateY(3deg)}
+.shot img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid #2A2A31;box-shadow:0 40px 80px -20px #000,0 0 0 6px #121216,0 0 80px -10px rgba(229,16,30,.45)}
+.corner{position:absolute;width:34px;height:34px;border:3px solid var(--red)}
+.c1{top:-14px;right:-14px;border-left:0;border-bottom:0}.c2{bottom:-14px;left:-14px;border-right:0;border-top:0}
+.feed{position:absolute;bottom:18px;right:-18px;display:grid;gap:6px}
+.feed span{background:rgba(10,10,12,.9);border:1px solid #2A2A31;border-right:3px solid var(--red);padding:5px 12px;border-radius:6px;font:600 13px Alexandria;white-space:nowrap;box-shadow:0 8px 20px #000}
+@media(max-width:900px){.hgrid{grid-template-columns:minmax(0,1fr)}.shot{transform:none}.feed{right:8px}}
+</style>
+<header class="hero" id="top">
+  <div class="wrap hgrid">
+    <div>
+      <span class="tag"><i></i>نسخة <b class="ver">1.2</b> — تحديث تلقائي من داخل البرنامج</span>
+      <h1>كلباتك تستاهل تطلع <span>بجودة تخلّي الناس تقول واو</span></h1>
+      <p class="lead">VIBORY Studio برنامج لويندوز يحسّن مقاطع وارزون وأي لعبة ثانية: فلاتر سينمائية، وضع واقعية، فيس كام محمي، شكل ستريم عمودي جاهز للتيك توك، مونتاج سريع، كابشن عربي تلقائي، ويلقط لك لحظات الأكشن لحاله.</p>
+      <div class="cta">
+        <a class="btn b-red dl" href="#"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16"/></svg>حمّل البرنامج — Setup</a>
+        <a class="btn b-wa" href="#features">شوف وش يسوي ←</a>
+      </div>
+      <div class="meta"><span>🪟 <b>Windows 10 / 11</b></span><span>⚡ يدعم كروت <b>NVIDIA</b></span><span>🆓 <b>مجاني بالكامل</b></span></div>
+    </div>
+    <div class="shot">
+      <span class="corner c1"></span><span class="corner c2"></span>
+      <img src="screenshot.png" alt="واجهة برنامج VIBORY Studio" width="1600" height="980">
+      <div class="feed"><span>💥 كل — زووم + هزة</span><span>⚡ 6 لحظات أكشن انلقطت</span></div>
+    </div>
+  </div>
+</header>
+
+<style>
+.strip{border-block:1px solid #1A1A20;background:var(--bg2)}
+.strip .wrap{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.strip div{padding:26px 20px;text-align:center;border-inline-start:1px solid #1A1A20}
+.strip div:first-child{border:0}
+.strip b{display:block;font:900 clamp(26px,3vw,36px) Alexandria;color:#fff}
+.strip span{color:var(--mute);font-size:14px}
+@media(max-width:640px){.strip .wrap{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section class="strip" aria-label="أرقام">
+  <div class="wrap">
+    <div><b>45</b><span>خط عربي للنصوص</span></div>
+    <div><b>6</b><span>أشكال للفيديو</span></div>
+    <div><b>AR / EN</b><span>كابشن تلقائي</span></div>
+    <div><b>NVENC</b><span>تصدير سريع بكرت الشاشة</span></div>
+  </div>
+</section>
+
+<style>
+.fgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
+.f{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px;transition:border-color .2s,transform .2s}
+.f:hover{border-color:rgba(229,16,30,.6);transform:translateY(-3px)}
+.f .em{display:grid;place-items:center;width:50px;height:50px;border-radius:14px;background:linear-gradient(135deg,var(--deep),#1A0A0C);border:1px solid rgba(229,16,30,.35);font-size:24px}
+.f h3{font-size:19px;font-weight:700;margin:16px 0 6px}
+.f p{margin:0;color:var(--mute);font-size:15px}
+.f.full{grid-column:1/-1}
+.f.big{grid-column:span 2;background:linear-gradient(135deg,#1A0A0D,var(--card) 60%)}
+.new{position:absolute;top:18px;left:18px;font:700 11px Alexandria;background:var(--red);color:#fff;padding:3px 9px;border-radius:99px}
+@media(max-width:900px){.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.fgrid{grid-template-columns:minmax(0,1fr)}.f.big{grid-column:auto}}
+</style>
+<section class="band" id="features">
+  <div class="wrap">
+    <h2>كل اللي تحتاجه عشان كلبك ينفجر</h2>
+    <p class="lead">برنامج واحد بدل خمسة. تسحب المقطع، تختار الستايل، وتصدّر.</p>
+    <div class="fgrid">
+      <div class="f big"><span class="new">جديد</span><div class="em">⚡</div><h3>لقط الأكشن تلقائيًا</h3><p>البرنامج يسمع المقطع ويعرف وين الرمي والكلات، ويقصّها ويحطها في المونتاج لحاله. ساعة لعب تصير كلب 30 ثانية بضغطة.</p></div>
+      <div class="f"><span class="new">جديد</span><div class="em">💥</div><h3>إفكتات الكلات</h3><p>زووم، هزة، فلاش، وسلو موشن على لحظة الكل بالضبط.</p></div>
+      <div class="f"><div class="em">🎨</div><h3>فلاتر سينمائية</h3><p>مكتبة فلاتر بمعاينة، وتقدر تستورد فلاترك (.cube و .3dl) من دافنشي أو بريمير، وتقويها لين 200%.</p></div>
+      <div class="f"><div class="em">✨</div><h3>وضع الواقعية</h3><p>إضاءة سينمائية، عمق، توهج للإضاءات، وحدة ذكية تطلع التفاصيل بدون هالات.</p></div>
+      <div class="f"><div class="em">🎥</div><h3>الفيس كام محمي</h3><p>يلقى مكان الكام تلقائيًا ويخليه أصلي 100% — الفلتر على اللعب بس، ووجهك يبقى طبيعي.</p></div>
+      <div class="f"><div class="em">📱</div><h3>ستايل الستريم العمودي</h3><p>خلفية ضبابية، الكام فوق بإطار OBS حقك (PNG أو WEBM متحرك)، واللعب تحت. جاهز للتيك توك.</p></div>
+      <div class="f"><div class="em">✂️</div><h3>مونتاج سريع بالكيبورد</h3><p>قص بـ I / O / A، رتّب اللقطات بالسحب، وانتقالات بينها. التصفح سلس بدون انتظار.</p></div>
+      <div class="f"><div class="em">💬</div><h3>كابشن تلقائي</h3><p>يسمع كلامك ويكتبه على المقطع بالعربي أو الإنجليزي، وتقدر تصحح أي سطر.</p></div>
+      <div class="f"><div class="em">✍️</div><h3>نصوص بـ 45 خط عربي</h3><p>ستروك، توهج، لمعان، ظل، وحركات دخول وخروج. وحط شعارك جنب اسمك.</p></div>
+      <div class="f"><div class="em">🔊</div><h3>تراكات OBS + موسيقى</h3><p>كل تراك صوت لحاله، وأغنية خلفية تنزل تلقائيًا لما تتكلم أو يصير أكشن.</p></div>
+      <div class="f"><div class="em">🚀</div><h3>تصدير بكرت الشاشة</h3><p>H.264 و HEVC و AV1 عن طريق NVENC، لين 4K لليوتيوب.</p></div>
+      <div class="f full big"><div class="em">⬆️</div><h3>تحديث بضغطة</h3><p>أول ما ينزل تحديث يطلع لك زر داخل البرنامج، تضغطه ويتحدث لحاله.</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+#layouts{background:var(--bg2);border-block:1px solid #1A1A20}
+.phones{display:flex;gap:clamp(14px,2.4vw,30px);margin-top:44px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 4px 20px}
+.ph{flex:1 0 190px;scroll-snap-align:start;text-align:center}
+.scr{position:relative;aspect-ratio:9/16;border-radius:26px;border:6px solid #1C1C22;box-shadow:0 30px 60px -20px #000,0 0 0 1px #2C2C33;overflow:hidden;background:#111}
+.game{position:absolute;background:
+  radial-gradient(circle at 50% 50%,transparent 9px,rgba(255,255,255,.85) 9px 11px,transparent 11px) center/100% 100% no-repeat,
+  linear-gradient(180deg,#F5A65B 0%,#C56A3A 28%,#2E4A54 52%,#1D2B30 70%,#3A3A2C 100%)}
+.game::after{content:"";position:absolute;inset:auto 18% 18% 22%;height:26%;background:linear-gradient(90deg,#141A1C,#2A3236);clip-path:polygon(0 100%,10% 30%,30% 40%,45% 0,62% 35%,80% 20%,100% 100%)}
+.blur{position:absolute;inset:0;filter:blur(10px) brightness(.6);transform:scale(1.2)}
+.cam{position:absolute;border-radius:10px;background:radial-gradient(circle at 50% 42%,#E9B59A 0 15%,transparent 16%),radial-gradient(ellipse at 50% 95%,#2B2B33 0 38%,transparent 39%),linear-gradient(#3A2A30,#1C1418);box-shadow:0 0 0 3px var(--red),0 8px 20px #000}
+.name{position:absolute;left:50%;transform:translateX(-50%);font:900 12px Alexandria;color:#fff;text-shadow:0 0 8px var(--red),0 0 2px #000;white-space:nowrap}
+.ph h3{font-size:16px;margin-top:16px}
+.ph p{margin:4px 0 0;color:var(--mute);font-size:14px}
+</style>
+<section class="band" id="layouts">
+  <div class="wrap">
+    <h2>من مقطع عرضي لعمودي بضغطة</h2>
+    <p class="lead">اختار الشكل، وتحكم بحجم ومكان كل شي. لو لعبت بالإعدادات وما عجبتك، زر ↺ يرجعها مثل أول.</p>
+    <div class="phones">
+      <div class="ph"><div class="scr"><div class="game blur"></div><div class="cam" style="top:7%;left:22%;width:56%;height:24%"></div><div class="game" style="top:38%;left:0;right:0;height:44%"></div><div class="name" style="bottom:8%">@iivibory</div></div><h3>ستايل الستريم</h3><p>ضبابي + كام بإطارك + لعب</p></div>
+      <div class="ph"><div class="scr"><div class="game blur"></div><div class="game" style="top:25%;left:0;right:0;height:50%"></div><div class="name" style="top:12%">VIBORY</div></div><h3>اللعب بالنص</h3><p>وفوقه وتحته نسخة ضبابية</p></div>
+      <div class="ph"><div class="scr"><div class="cam" style="top:0;left:0;right:0;height:40%;border-radius:0;box-shadow:inset 0 -3px var(--red)"></div><div class="game" style="top:40%;left:0;right:0;bottom:0"></div></div><h3>فيس كام + لعب</h3><p>الشاشة مقسومة نصين</p></div>
+      <div class="ph"><div class="scr"><div class="game" style="inset:0;transform:scale(1.9)"></div><div class="cam" style="top:5%;right:6%;width:34%;height:16%"></div></div><h3>قص للوسط</h3><p>اللعب يملا الشاشة كاملة</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px;counter-reset:s}
+.step{position:relative;padding:28px 24px 24px;border-radius:18px;border:1px solid var(--line);background:var(--card)}
+.step::before{counter-increment:s;content:counter(s);position:absolute;top:-18px;right:22px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font:900 18px Alexandria;background:var(--red);box-shadow:0 8px 20px -4px rgba(229,16,30,.7)}
+.step h3{font-size:19px;margin:8px 0 6px}.step p{margin:0;color:var(--mute);font-size:15px}
+@media(max-width:760px){.steps{grid-template-columns:minmax(0,1fr);gap:30px}}
+</style>
+<section class="band" id="how">
+  <div class="wrap">
+    <h2>ثلاث خطوات وكلبك جاهز</h2>
+    <div class="steps">
+      <div class="step"><h3>اسحب مقاطعك</h3><p>MP4 أو MKV أو MOV من OBS مباشرة، بكل تراكات الصوت.</p></div>
+      <div class="step"><h3>اختار الستايل</h3><p>فلتر، شكل، نصوص، وكابشن. وتشوف النتيجة قبل/بعد على طول.</p></div>
+      <div class="step"><h3>صدّر وانشر</h3><p>كرت الشاشة يصدّر بسرعة، والملف جاهز للتيك توك والإنستقرام.</p></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.faq{margin-top:34px;display:grid;gap:10px;max-width:860px}
+.faq details{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:0 20px}
+.faq summary{cursor:pointer;list-style:none;padding:18px 0;font:700 17px Alexandria;display:flex;justify-content:space-between;gap:14px}
+.faq summary::after{content:"+";color:var(--hot);font-size:22px;line-height:1}
+.faq details[open] summary::after{content:"−"}
+.faq p{margin:0 0 18px;color:var(--mute)}
+.faq summary:focus-visible{outline:2px solid var(--hot);outline-offset:4px;border-radius:6px}
+</style>
+<section class="band" id="faq">
+  <div class="wrap">
+    <h2>أسئلة تتكرر</h2>
+    <div class="faq">
+      <details><summary>هل البرنامج يسبب باند في وارزون؟</summary><p>لا. البرنامج ما يلمس اللعبة أبد — يشتغل على المقطع بعد التسجيل، مو مثل ReShade اللي يركب على اللعبة.</p></details>
+      <details><summary>وش أحتاج عشان يشتغل؟</summary><p>ويندوز 10 أو 11. كرت NVIDIA يخلي التصدير أسرع بوايد، بس البرنامج يشتغل بدونه على المعالج.</p></details>
+      <details><summary>ويندوز يقول «Windows protected your PC»؟</summary><p>طبيعي لأي برنامج جديد. اضغط «More info» بعدين «Run anyway» وكمّل التثبيت.</p></details>
+      <details><summary>كيف أحدّث البرنامج؟</summary><p>أول ما ينزل تحديث يطلع لك زر «تحديث» فوق في البرنامج. تضغطه ويحمّل ويثبّت لحاله، ومشاريعك وإعداداتك تبقى.</p></details>
+      <details><summary>أقدر أستخدم إطار الفيس كام حقي من OBS؟</summary><p>إيه، ارفعه PNG أو WEBM متحرك، والبرنامج يلقى الفتحة الشفافة ويحط الكام داخلها تلقائيًا.</p></details>
+      <details><summary>الكابشن التلقائي يحتاج نت؟</summary><p>أول مرة بس عشان يحمّل نموذج التعرف على الكلام. بعدها يشتغل على جهازك بدون نت.</p></details>
+    </div>
+  </div>
+</section>
+
+<style>
+.final{text-align:center;position:relative;overflow:hidden}
+.final::before{content:"";position:absolute;left:50%;top:50%;width:700px;height:700px;transform:translate(-50%,-50%);background:radial-gradient(closest-side,rgba(229,16,30,.25),transparent);pointer-events:none}
+.final .wrap{position:relative}
+.final img{width:96px;height:96px;border-radius:50%;box-shadow:0 0 0 3px var(--red),0 0 50px rgba(229,16,30,.6)}
+.final h2{margin-top:22px}
+.final .cta{justify-content:center}
+footer{border-top:1px solid #1A1A20;padding:28px 0;color:var(--mute);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;justify-content:space-between}
+footer nav{all:unset;display:flex;gap:18px;flex-wrap:wrap}
+footer a{text-decoration:none}footer a:hover{color:#fff}
+</style>
+<section class="band final">
+  <div class="wrap">
+    <img src="avatar.png" alt="شعار VIBORY">
+    <h2>جاهز تخلي كلباتك تطلع غير؟</h2>
+    <p class="lead" style="margin-inline:auto">مجاني بالكامل، بدون اشتراك وبدون علامة مائية.</p>
+    <div class="cta">
+      <a class="btn b-red dl" href="#">حمّل البرنامج — Setup</a>
+      <a class="btn b-wa gh" href="#" target="_blank" rel="noopener">المشروع على GitHub</a>
+    </div>
+    <p style="margin-top:18px;color:var(--mute);font-size:14px">تفضّل نسخة بدون تثبيت؟ <a class="zip" href="#" style="color:var(--hot)">حمّل النسخة المحمولة (ZIP)</a></p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>© <span class="yr">2026</span> VIBORY Studio</span>
+    <nav>
+      <a href="https://www.tiktok.com/@iivibory" target="_blank" rel="noopener">TikTok</a>
+      <a href="https://www.instagram.com/iivibory" target="_blank" rel="noopener">Instagram</a>
+      <a class="gh" href="#" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+{
+  // ===== الإعدادات — غيّر هذي بس =====
+  const REPO     = "zhrani0/VIBORY-Studio";
+  // ===================================
+  const base = `https://github.com/${REPO}/releases/latest`;
+  const set = (sel, url) => document.querySelectorAll(sel).forEach(a => a.href = url);
+  set(".dl", `${base}/download/VIBORYStudio-Setup.exe`);
+  set(".zip", `${base}/download/VIBORYStudio-Windows.zip`);
+  set(".gh", `https://github.com/${REPO}`);
+  document.querySelectorAll(".yr").forEach(e => e.textContent = new Date().getFullYear());
+  fetch(`https://api.github.com/repos/${REPO}/releases/latest`)
+    .then(r => r.ok ? r.json() : null)
+    .then(j => { if (j && j.tag_name) document.querySelectorAll(".ver").forEach(e => e.textContent = String(j.tag_name).replace(/^v/, "")); })
+    .catch(() => {});
+}
+</script>
+</body>
+</html>
