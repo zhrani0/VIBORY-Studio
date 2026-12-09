@@ -1739,6 +1739,33 @@ class CaptionWorker(QThread):
             self.done.emit(ex)
 
 
+class UpdateWorker(QThread):
+    progress = Signal(float)
+    done = Signal(object)
+
+    def __init__(self, url, dst):
+        super().__init__()
+        self.url, self.dst = url, dst
+
+    def run(self):
+        try:
+            req = urllib.request.Request(self.url, headers={"User-Agent": "VIBORY-Studio"})
+            with urllib.request.urlopen(req, timeout=30) as r, open(self.dst, "wb") as f:
+                total = int(r.headers.get("Content-Length") or 0)
+                got = 0
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    if total:
+                        self.progress.emit(got / total)
+            self.done.emit(self.dst)
+        except Exception as ex:  # noqa
+            self.done.emit(ex)
+
+
 class MontageWorker(ExportWorker):
     """Renders all montage cuts into ONE video."""
 
@@ -1895,7 +1922,7 @@ class MainWindow(QMainWindow):
         self.update_btn = QPushButton("", objectName="Primary")
         self.update_btn.setStyleSheet("padding:7px 16px;font-size:13px;")
         self.update_btn.hide()
-        self.update_btn.clicked.connect(lambda: webbrowser.open(self._update_url))
+        self.update_btn.clicked.connect(self._do_update)
         h.addWidget(self.update_btn)
         self.ff_badge = QLabel("FFmpeg …", objectName="Badge")
         self.gpu_badge = QLabel("فحص كرت الشاشة…", objectName="Badge")
@@ -4627,7 +4654,9 @@ class MainWindow(QMainWindow):
                                          headers={"User-Agent": "VIBORY-Studio"})
             with urllib.request.urlopen(req, timeout=6) as r:
                 d = json.loads(r.read().decode("utf-8"))
-            return d.get("tag_name", ""), d.get("html_url", "")
+            setup = next((a.get("browser_download_url") for a in d.get("assets", [])
+                          if str(a.get("name", "")).lower().endswith("setup.exe")), "")
+            return d.get("tag_name", ""), d.get("html_url", ""), setup
         w = FuncWorker(job)
         w.result.connect(self._update_ready)
         w.finished.connect(lambda w=w: self._workers.remove(w) if w in self._workers else None)
@@ -4637,14 +4666,56 @@ class MainWindow(QMainWindow):
     def _update_ready(self, res):
         if isinstance(res, Exception) or not res or not res[0]:
             return
-        tag, url = res
+        tag, url, setup = (list(res) + ["", "", ""])[:3]
 
         def ver(x):
             return tuple(int(n) for n in re.findall(r"\d+", x)[:3]) or (0,)
         if ver(tag) > ver(VERSION):
             self._update_url = url or self._update_url
-            self.update_btn.setText(f"⬆️  فيه تحديث جديد {tag}")
+            self._update_setup = setup
+            self._update_tag = tag
+            self.update_btn.setText(f"⬆️  حدّث الحين {tag}")
             self.update_btn.show()
+
+    def _do_update(self):
+        setup = getattr(self, "_update_setup", "")
+        # running from source (Run.bat) or no installer attached -> open the download page
+        if not (getattr(sys, "frozen", False) and os.name == "nt" and setup):
+            webbrowser.open(self._update_url)
+            return
+        if self.export_worker:
+            QMessageBox.information(self, APP_NAME, "خلّ التصدير يخلص أول، بعدين حدّث.")
+            return
+        r = QMessageBox.question(self, APP_NAME,
+                                 f"فيه إصدار جديد {getattr(self, '_update_tag', '')} 🎉\n\n"
+                                 "أنزّله وأثبّته الحين؟ البرنامج بيتقفل ويرجع يفتح لحاله.\n"
+                                 "(مشروعك ينحفظ تلقائيًا)")
+        if r != QMessageBox.Yes:
+            return
+        self._autosave()
+        dst = os.path.join(tempfile.gettempdir(), "VIBORYStudio-Setup.exe")
+        self.update_btn.setEnabled(False)
+        self.update_btn.setText("⬇️ أنزّل التحديث… 0%")
+        self.upd_worker = UpdateWorker(setup, dst)
+        self.upd_worker.progress.connect(lambda f: self.update_btn.setText(f"⬇️ أنزّل التحديث… {int(f * 100)}%"))
+        self.upd_worker.done.connect(self._update_downloaded)
+        self.upd_worker.start()
+
+    def _update_downloaded(self, res):
+        if isinstance(res, Exception):
+            self.update_btn.setEnabled(True)
+            self.update_btn.setText(f"⬆️  حدّث الحين {getattr(self, '_update_tag', '')}")
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أنزّل التحديث:\n{res}\n\nأفتح لك صفحة التحميل.")
+            webbrowser.open(self._update_url)
+            return
+        try:
+            subprocess.Popen([res, "/SILENT", "/SUPPRESSMSGBOXES", "/CLOSEAPPLICATIONS", "/NORESTART"],
+                             close_fds=True)
+        except OSError as ex:
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أشغّل التحديث:\n{ex}")
+            return
+        self._save_json("settings.json", self.read_settings().to_dict())
+        QApplication.quit()
 
     # ---- guided tour
     def _offer_tour(self):

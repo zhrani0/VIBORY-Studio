@@ -21,6 +21,8 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
+CloseApplications=yes
+RestartApplications=no
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]
@@ -39,3 +41,5 @@ Name: "{autodesktop}\VIBORY Studio"; Filename: "{app}\VIBORYStudio.exe"; Tasks: 
 
 [Run]
 Filename: "{app}\VIBORYStudio.exe"; Description: "{cm:LaunchProgram,VIBORY Studio}"; Flags: nowait postinstall skipifsilent
+; after a one-click update from inside the app (silent install) -> open the app again
+Filename: "{app}\VIBORYStudio.exe"; Flags: nowait; Check: WizardSilent
