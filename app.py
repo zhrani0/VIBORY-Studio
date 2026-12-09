@@ -36,6 +36,9 @@ import hashlib
 import engine as E
 import facecam as FC
 import captions as CAP
+import highlights as HL
+import urllib.request
+import webbrowser
 
 try:
     from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -47,7 +50,8 @@ except Exception:  # noqa
 APP_NAME = "VIBORY Studio"
 APP_LATIN = "VIBORY Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "5.0"
+VERSION = "1.1"
+GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
 LUT_NAMES = {
@@ -1223,6 +1227,7 @@ class Timeline(QWidget):
         self.mark_out = None
         self.strip: QPixmap | None = None
         self.blocks: list = []      # sequence mode: [(t0, t1, QPixmap|None)]
+        self.markers: list = []     # action moments (seconds) found by the highlight finder
         self.hover = None
         self._drag = False
         self.setMinimumHeight(74)
@@ -1313,6 +1318,17 @@ class Timeline(QWidget):
                 p.drawRoundedRect(QRectF(x1 - 4, a.top() - 2, 8, a.height() + 4), 3, 3)
             if self.mark_out is not None:
                 p.drawRoundedRect(QRectF(x2 - 4, a.top() - 2, 8, a.height() + 4), 3, 3)
+        # action markers
+        for m in self.markers:
+            mx = self._x(m)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(ACCENT))
+            tri = QPainterPath()
+            tri.moveTo(mx - 6, a.bottom() + 7)
+            tri.lineTo(mx + 6, a.bottom() + 7)
+            tri.lineTo(mx, a.bottom() - 2)
+            tri.closeSubpath()
+            p.drawPath(tri)
         # hover line
         if self.hover is not None and not self._drag:
             hx = self._x(self.hover)
@@ -1424,6 +1440,16 @@ class SegDelegate(QStyledItemDelegate):
         p.drawRoundedRect(tag, 5, 5)
         p.setPen(QColor("white"))
         p.drawText(tag, Qt.AlignCenter, f"{dur:.1f}ث")
+        fx = d.get("fx") or {}
+        icons = "".join(ic for k, ic in (("zoom", "🔍"), ("shake", "📳"), ("flash", "⚡"), ("slow", "🐢"))
+                        if fx.get(k))
+        if icons:
+            ir = QRectF(th.left() + 4, th.top() + 4, 16 * len(icons) / 2 + 22, 20)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(ir, 6, 6)
+            p.setPen(QColor("white"))
+            p.drawText(ir, Qt.AlignCenter, icons)
         f.setBold(False)
         p.setFont(f)
         p.setPen(QColor("#D0D0D6"))
@@ -1820,9 +1846,19 @@ class MainWindow(QMainWindow):
         self.apply_settings(E.Settings.from_dict(self._load_json("settings.json", {})))
         self.set_page(0)
         self._check_tools()
+        self.project_path = ""
+        self._update_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
+        QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save_project)
+        QShortcut(QKeySequence("Ctrl+O"), self, activated=self.open_project)
+        self.autosave_timer = QTimer(self, interval=60000)
+        self.autosave_timer.timeout.connect(self._autosave)
+        self.autosave_timer.start()
+        self._check_update()
         ui = self._load_json("ui.json", {})
         if not ui.get("tour_offered"):
             QTimer.singleShot(1200, self._offer_tour)
+        else:
+            QTimer.singleShot(900, self._offer_restore)
 
     # ---------------- persistence ----------------
     def _load_json(self, name, default):
@@ -1856,6 +1892,11 @@ class MainWindow(QMainWindow):
         col.addWidget(self.page_sub)
         h.addLayout(col)
         h.addStretch(1)
+        self.update_btn = QPushButton("", objectName="Primary")
+        self.update_btn.setStyleSheet("padding:7px 16px;font-size:13px;")
+        self.update_btn.hide()
+        self.update_btn.clicked.connect(lambda: webbrowser.open(self._update_url))
+        h.addWidget(self.update_btn)
         self.ff_badge = QLabel("FFmpeg …", objectName="Badge")
         self.gpu_badge = QLabel("فحص كرت الشاشة…", objectName="Badge")
         self.cv_badge = QLabel("", objectName="Badge")
@@ -1902,6 +1943,18 @@ class MainWindow(QMainWindow):
             v.addWidget(b, 0, Qt.AlignHCenter)
         self.page_group.idClicked.connect(self.set_page)
         v.addStretch(1)
+        for ic, txt, fn, tip in (("💾", "حفظ", self.save_project, "حفظ المشروع (Ctrl+S)"),
+                                 ("📂", "فتح", self.open_project, "فتح مشروع (Ctrl+O)")):
+            b = QToolButton(objectName="Nav")
+            b.setText(txt)
+            b.setIcon(emoji_icon(ic, 20))
+            b.setIconSize(QSize(24, 24))
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            b.setFixedSize(86, 58)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(fn)
+            v.addWidget(b, 0, Qt.AlignHCenter)
         hb = QToolButton(objectName="Nav")
         hb.setText("شرح")
         hb.setIcon(emoji_icon("❔", 22))
@@ -2018,6 +2071,8 @@ class MainWindow(QMainWindow):
             self._make_thumb(it, d)
             added += 1
         self.count_lbl.setText(str(self.listw.count()))
+        if added:
+            self._hl_fill_tracks()
         if added and self.listw.currentRow() < 0:
             self.listw.setCurrentRow(0)
         self._update_export_btn()
@@ -2075,6 +2130,7 @@ class MainWindow(QMainWindow):
         if not d:
             return
         self.cut_in = self.cut_out = None
+        self.tl.markers = d.get("hl", [])
         self._sync_marks()
         self._build_audio_ui(d)
         self._loading = True
@@ -2422,11 +2478,14 @@ class MainWindow(QMainWindow):
         self.seglist.setDragDropMode(QAbstractItemView.InternalMove)
         self.seglist.setDefaultDropAction(Qt.MoveAction)
         self.seglist.setFixedHeight(SegDelegate.H + 22)
+        QShortcut(QKeySequence("K"), self, activated=lambda: self.set_kill_moment())
+        QShortcut(QKeySequence("ن"), self, activated=lambda: self.set_kill_moment())
         self.seglist.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.seglist.itemDoubleClicked.connect(self._jump_segment)
         self.seglist.model().rowsMoved.connect(lambda *_: (self.seglist.viewport().update(),
                                                            self._update_montage_info()))
         lay.addWidget(self.seglist)
+        lay.addWidget(self._fx_row())
         return p
 
     # ---- montage logic
@@ -2478,18 +2537,25 @@ class MainWindow(QMainWindow):
         if b - a < 0.3:
             QMessageBox.information(self, APP_NAME, "اللقطة قصيرة مرة — حدد بداية ونهاية أبعد.")
             return
-        seg = {"path": d["path"], "info": d["info"], "start": round(a, 2), "end": round(b, 2),
-               "thumb": None}
+        self._append_segment(d["path"], d["info"], a, b, dict(self.default_fx(), at=None))
+        self.cut_in = self.cut_out = None
+        self._sync_marks()
+
+    def _append_segment(self, path, info, a, b, fx=None, update=True):
+        seg = {"path": path, "info": info, "start": round(a, 2), "end": round(b, 2),
+               "thumb": None, "fx": fx or {}}
         it = QListWidgetItem()
         it.setData(Qt.UserRole, seg)
-        it.setToolTip(f"{Path(d['path']).name}\n{fmt_time(a)} → {fmt_time(b)}\nدبل كليك للانتقال")
+        it.setToolTip(f"{Path(path).name}\n{fmt_time(a)} → {fmt_time(b)}\nدبل كليك للانتقال")
         self.seglist.addItem(it)
         self.seglist.scrollToItem(it)
         png = os.path.join(self.tmp, f"seg_{self.seglist.count()}_{int(time.time() * 1000)}.png")
+        tt = (fx or {}).get("at")
+        tt = tt if tt is not None else a + min(0.5, (b - a) / 2)
 
         def job():
-            E.run_quiet([E.FFMPEG, "-y", "-v", "error", "-ss", str(a + min(0.5, (b - a) / 2)),
-                         "-i", d["path"], "-frames:v", "1", "-vf", "scale=240:-2", png], timeout=30)
+            E.run_quiet([E.FFMPEG, "-y", "-v", "error", "-ss", str(tt),
+                         "-i", path, "-frames:v", "1", "-vf", "scale=240:-2", png], timeout=30)
             return png
         w = FuncWorker(job)
 
@@ -2504,9 +2570,256 @@ class MainWindow(QMainWindow):
         w.finished.connect(lambda w=w: self._workers.remove(w) if w in self._workers else None)
         self._workers.append(w)
         w.start()
-        self.cut_in = self.cut_out = None
-        self._sync_marks()
+        if update:
+            self._update_montage_info()
+
+    # ---- kill effects (per segment)
+    def default_fx(self):
+        return {}
+
+    def _fx_row(self):
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        self.fx_lbl = QLabel("💥 الإفكتات:", objectName="Muted")
+        h.addWidget(self.fx_lbl)
+        self.fx_toggles = {}
+        for k, txt in (("zoom", "زووم"), ("shake", "هزة"), ("flash", "فلاش"), ("slow", "سلو")):
+            tg = Toggle(txt)
+            tg.toggled.connect(lambda on, k=k: self._fx_set(k, on))
+            self.fx_toggles[k] = tg
+            h.addWidget(tg)
+        h.addStretch(1)
+        kb = QPushButton("🎯 لحظة الكل (K)", objectName="Chip")
+        kb.setToolTip("حرّك الشريط على لحظة الكل بالضبط واضغط — الإفكتات تصير عندها")
+        kb.clicked.connect(self.set_kill_moment)
+        allb = QPushButton("للكل", objectName="Chip")
+        allb.setToolTip("طبّق نفس الإفكتات على كل اللقطات")
+        allb.clicked.connect(self._fx_apply_all)
+        tryb = QPushButton("▶ جرّب", objectName="Accent")
+        tryb.setToolTip("يرندر اللقطة المحددة بإفكتاتها ويشغلها في «لايف»")
+        tryb.clicked.connect(self._fx_preview)
+        for b in (kb, allb, tryb):
+            h.addWidget(b)
+        self.seglist.currentRowChanged.connect(self._fx_load)
+        row.setEnabled(False)
+        self.fx_row = row
+        return row
+
+    def _cur_seg_item(self):
+        return self.seglist.currentItem()
+
+    def _fx_load(self, *_):
+        it = self._cur_seg_item()
+        self.fx_row.setEnabled(it is not None)
+        fx = (it.data(Qt.UserRole).get("fx") or {}) if it else {}
+        for k, tg in self.fx_toggles.items():
+            tg.set_now(bool(fx.get(k)))
+        if it:
+            at = fx.get("at")
+            self.fx_lbl.setText(f"💥 لقطة {self.seglist.currentRow() + 1}" +
+                                (f" — الكل عند {fmt_time(at)}" if at is not None else ""))
+
+    def _fx_set(self, k, on):
+        it = self._cur_seg_item()
+        if not it:
+            return
+        sg = it.data(Qt.UserRole)
+        fx = dict(sg.get("fx") or {})
+        fx[k] = on
+        sg["fx"] = fx
+        it.setData(Qt.UserRole, sg)
+        self._rebuild_seq()
         self._update_montage_info()
+
+    def _fx_apply_all(self):
+        it = self._cur_seg_item()
+        if not it:
+            return
+        src = it.data(Qt.UserRole).get("fx") or {}
+        for i in range(self.seglist.count()):
+            x = self.seglist.item(i)
+            sg = x.data(Qt.UserRole)
+            fx = dict(sg.get("fx") or {})
+            for k in ("zoom", "shake", "flash", "slow"):
+                fx[k] = bool(src.get(k))
+            sg["fx"] = fx
+            x.setData(Qt.UserRole, sg)
+        self._rebuild_seq()
+        self._update_montage_info()
+        self.status.setText("✓ طبّقت الإفكتات على كل اللقطات")
+
+    def set_kill_moment(self):
+        it = self._cur_seg_item()
+        d = self.current()
+        if not it or not d:
+            return
+        sg = it.data(Qt.UserRole)
+        self._sync_player_time()
+        t0 = self.cur_time()
+        if sg["path"] != d["path"] or not (sg["start"] <= t0 <= sg["end"]):
+            QMessageBox.information(self, APP_NAME, "حرّك الشريط داخل هذي اللقطة (على لحظة الكل) وبعدين اضغط.\n"
+                                    "دبل كليك على اللقطة يوديك لها.")
+            return
+        fx = dict(sg.get("fx") or {})
+        fx["at"] = round(t0, 2)
+        if not any(fx.get(k) for k in ("zoom", "shake", "flash", "slow")):
+            fx.update(zoom=True, flash=True)
+        sg["fx"] = fx
+        it.setData(Qt.UserRole, sg)
+        self._fx_load()
+        self._rebuild_seq()
+        self._update_montage_info()
+
+    def _fx_preview(self):
+        it = self._cur_seg_item()
+        if not it or not self.player or self.export_worker:
+            return
+        sg = {k: v for k, v in it.data(Qt.UserRole).items() if k != "thumb"}
+        s = self.read_settings()
+        s.quality, s.fps, s.text_pngs, s.cap_stream = 28, "30", [], []
+        s.transition = "none"
+        dst = os.path.join(self.tmp, f"fxprev_{int(time.time() * 1000)}.mp4")
+        gpu = self.gpu_ok and s.use_gpu
+        self.status.setText("▶ أرندر اللقطة بإفكتاتها…")
+
+        def job():
+            cmd, _ = E.montage_command([sg], s, dst, gpu)
+            r = E.run_quiet([c for c in cmd if c not in ("-progress", "pipe:1")], cwd=str(E.LUT_DIR), timeout=600)
+            if r.returncode != 0 and gpu:
+                cmd, _ = E.montage_command([sg], s, dst, False)
+                r = E.run_quiet([c for c in cmd if c not in ("-progress", "pipe:1")], cwd=str(E.LUT_DIR),
+                                timeout=600)
+            return dst if r.returncode == 0 else Exception((r.stderr or "")[-400:])
+        w = FuncWorker(job)
+
+        def got(res):
+            if isinstance(res, Exception):
+                self.status.setText("❌ ما زبطت المعاينة")
+                return
+            self.view_group.button(2).setVisible(True)
+            self.view_group.button(2).setChecked(True)
+            self.stack.setCurrentIndex(2)
+            if self.cut_player:
+                self.cut_player.pause()
+            self.player.setSource(QUrl.fromLocalFile(res))
+            self.player.play()
+            self._live_badge("▶ معاينة الإفكتات", ACCENT2)
+            self.status.setText("▶ هذي اللقطة بإفكتاتها — ارجع لـ «✂️ قص» تكمل")
+        w.result.connect(got)
+        w.finished.connect(lambda w=w: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    # ---- automatic highlights
+    def _auto_card(self, lay):
+        f, c = card("⚡", "لقط الأكشن تلقائيًا", "البرنامج يسمع المقطع ويلقط لحظات الرمي والكلات")
+        g = QGridLayout()
+        g.setHorizontalSpacing(8)
+        self.hl_count = QComboBox()
+        for tt, v in [("3 لقطات", 3), ("5 لقطات", 5), ("8 لقطات", 8), ("12 لقطة", 12)]:
+            self.hl_count.addItem(tt, v)
+        self.hl_count.setCurrentIndex(1)
+        self.hl_len = QComboBox()
+        for tt, v in [("قصيرة (4 ث)", (3.0, 1.0)), ("عادية (6 ث)", (4.0, 2.0)), ("طويلة (9 ث)", (6.0, 3.0))]:
+            self.hl_len.addItem(tt, v)
+        self.hl_len.setCurrentIndex(1)
+        self.hl_track = QComboBox()
+        self.hl_track.addItem("صوت اللعبة (كل الصوت)", -1)
+        g.addWidget(QLabel("كم لقطة"), 0, 0)
+        g.addWidget(self.hl_count, 0, 1)
+        g.addWidget(QLabel("طولها"), 1, 0)
+        g.addWidget(self.hl_len, 1, 1)
+        g.addWidget(QLabel("اسمع من"), 2, 0)
+        g.addWidget(self.hl_track, 2, 1)
+        c.addLayout(g)
+        c.addWidget(QLabel("إفكتات تنحط على اللقطات تلقائيًا:"))
+        fr = QGridLayout()
+        self.hl_fx = {}
+        for n_, (k, txt, on) in enumerate((("zoom", "🔍 زووم", True), ("flash", "⚡ فلاش", True),
+                                           ("shake", "📳 هزة", False), ("slow", "🐢 سلو موشن", False))):
+            tg = Toggle(txt)
+            tg.set_now(on)
+            self.hl_fx[k] = tg
+            fr.addWidget(tg, n_ // 2, n_ % 2)
+        c.addLayout(fr)
+        b1 = QPushButton("⚡  لقط الأكشن من المقطع الحالي", objectName="Primary")
+        b1.setStyleSheet("font-size:13px;padding:10px;")
+        b1.clicked.connect(lambda: self._find_highlights(False))
+        b2 = QPushButton("من كل المقاطع", objectName="Accent")
+        b2.clicked.connect(lambda: self._find_highlights(True))
+        c.addWidget(b1)
+        c.addWidget(b2)
+        self.hl_status = QLabel("", objectName="Muted")
+        self.hl_status.setWordWrap(True)
+        c.addWidget(self.hl_status)
+        self.hl_btns = (b1, b2)
+        lay.addWidget(f)
+
+    def _hl_fill_tracks(self):
+        pool = [self.listw.item(k).data(Qt.UserRole) for k in range(self.listw.count())]
+        n = max([len(d["info"].audio_tracks) for d in pool] or [0])
+        best = next((d for d in pool if len(d["info"].audio_tracks) == n), None)
+        cur = self.hl_track.currentData()
+        self.hl_track.blockSignals(True)
+        self.hl_track.clear()
+        self.hl_track.addItem("صوت اللعبة (كل الصوت)", -1)
+        for i in range(n):
+            title = best["info"].audio_tracks[i]["title"] if best else ""
+            self.hl_track.addItem(f"تراك {i + 1}" + (f" — {title}" if title else ""), i)
+        self.hl_track.setCurrentIndex(max(0, self.hl_track.findData(cur)))
+        self.hl_track.blockSignals(False)
+
+    def _find_highlights(self, all_clips):
+        if all_clips:
+            clips = [self.listw.item(k).data(Qt.UserRole) for k in range(self.listw.count())]
+        else:
+            clips = [self.current()] if self.current() else []
+        clips = [d for d in clips if d and d["info"].audio_tracks]
+        if not clips:
+            QMessageBox.information(self, APP_NAME, "أضف مقطع فيه صوت أول.")
+            return
+        n = int(self.hl_count.currentData())
+        before, after = self.hl_len.currentData()
+        track = int(self.hl_track.currentData())
+        s = self.read_settings()
+        for b in self.hl_btns:
+            b.setEnabled(False)
+        self.hl_status.setText("⏳ أسمع المقاطع وأدوّر على الأكشن…")
+        jobs = [(d["path"], d["info"]) for d in clips]
+
+        def job():
+            return [(p, info, HL.find(p, info, n, before, after, track, s)) for p, info in jobs]
+        w = FuncWorker(job)
+        w.result.connect(self._highlights_ready)
+        w.finished.connect(lambda w=w: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _highlights_ready(self, res):
+        for b in self.hl_btns:
+            b.setEnabled(True)
+        if isinstance(res, Exception):
+            self.hl_status.setText(f"❌ صار خطأ: {res}")
+            return
+        fx_on = {k: tg.isChecked() for k, tg in self.hl_fx.items()}
+        total = 0
+        for path, info, hls in res:
+            for k in range(self.listw.count()):
+                dd = self.listw.item(k).data(Qt.UserRole)
+                if dd["path"] == path:
+                    dd["hl"] = [h["peak"] for h in hls]
+                    self.listw.item(k).setData(Qt.UserRole, dd)
+            for h in hls:
+                self._append_segment(path, info, h["start"], h["end"], dict(fx_on, at=h["peak"]), update=False)
+                total += 1
+        self._update_montage_info()
+        cur = self.current()
+        self.tl.markers = cur.get("hl", []) if cur else []
+        self.tl.update()
+        self.hl_status.setText(f"✅ لقطت {total} لقطة أكشن وحطيتها في المونتاج تحت. احذف اللي ما تبيه."
+                               if total else "ما لقيت أكشن واضح — جرّب «اسمع من» تراك اللعبة.")
 
     def remove_segment(self):
         r = self.seglist.currentRow()
@@ -2607,7 +2920,7 @@ class MainWindow(QMainWindow):
         return w
 
     # ---------------- pages ----------------
-    PAGE_VIEWS = {0: [3], 1: [0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2]}
+    PAGE_VIEWS = {0: [3, 2], 1: [0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2]}
     PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1}
     LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
 
@@ -2651,7 +2964,7 @@ class MainWindow(QMainWindow):
             self._update_summary()
 
     def _seq_durs(self):
-        return [max(0.2, sg["end"] - sg["start"]) for sg in self.segments()]
+        return [max(0.2, sg["end"] - sg["start"]) + E.seg_timing(sg)[3] for sg in self.segments()]
 
     def _rebuild_seq(self):
         segs = self.segments()
@@ -2685,7 +2998,12 @@ class MainWindow(QMainWindow):
             t, acc = self.seq_tl.pos, 0.0
             for k, (sg, d) in enumerate(zip(segs, durs)):
                 if t < acc + d or k == len(segs) - 1:
-                    return sg, sg["start"] + min(d - 0.05, max(0.0, t - acc))
+                    local = max(0.0, t - acc)
+                    _t0, A, B, extra = E.seg_timing(sg)
+                    if extra > 0 and local > A:
+                        local = A + (local - A) * E.SLOW_SPEED if local <= A + (B - A) / E.SLOW_SPEED \
+                            else local - extra
+                    return sg, sg["start"] + min(sg["end"] - sg["start"] - 0.05, local)
                 acc += d
         d = self.current()
         return d, self.tl.pos
@@ -3446,7 +3764,8 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(p)
         lay.setContentsMargins(14, 16, 14, 14)
         lay.setSpacing(12)
-        f, c = card("🎬", "طريقة المونتاج")
+        self._auto_card(lay)
+        f, c = card("🎬", "طريقة المونتاج", open_=False)
         steps = QLabel("1) اختر مقطع من القائمة\n"
                        "2) شغّل بالمسافة أو اسحب الشريط\n"
                        "3) اضغط I عند بداية اللقطة\n"
@@ -3457,10 +3776,11 @@ class MainWindow(QMainWindow):
         steps.setStyleSheet("font-size:13px;color:#D0D0D6;line-height:160%;")
         c.addWidget(steps)
         lay.addWidget(f)
-        f, c = card("⌨️", "الاختصارات")
+        f, c = card("⌨️", "الاختصارات", open_=False)
         keys = QLabel("• المسافة: تشغيل / إيقاف\n• الأسهم: ثانية لورا / لقدام\n"
                       "• Shift مع الأسهم: 5 ثواني\n• الفاصلة والنقطة: فريم فريم\n"
-                      "• I و O: بداية ونهاية اللقطة\n• A: أضف للمونتاج\n• N و P: المقطع التالي / السابق",
+                      "• I و O: بداية ونهاية اللقطة\n• A: أضف للمونتاج\n• K: لحظة الكل (للإفكتات)\n"
+                      "• N و P: المقطع التالي / السابق\n• Ctrl+S حفظ • Ctrl+O فتح",
                       objectName="Muted")
         keys.setStyleSheet("font-size:13px;color:#D0D0D6;line-height:160%;")
         c.addWidget(keys)
@@ -4069,9 +4389,9 @@ class MainWindow(QMainWindow):
         for sg, d in zip(segs, durs):
             for i, w in enumerate(self.transcripts.get(sg["path"]) or []):
                 if w["e"] > sg["start"] and w["s"] < sg["end"]:
-                    out.append({"s": max(0.0, w["s"] - sg["start"]) + off,
-                                "e": min(sg["end"], w["e"]) - sg["start"] + off, "w": w["w"],
-                                "p": sg["path"], "i": i})
+                    ws = E.seg_out_time(sg, max(0.0, w["s"] - sg["start"]))
+                    we = E.seg_out_time(sg, min(sg["end"], w["e"]) - sg["start"])
+                    out.append({"s": ws + off, "e": we + off, "w": w["w"], "p": sg["path"], "i": i})
             off += d - td
         return out, off + td
 
@@ -4196,6 +4516,135 @@ class MainWindow(QMainWindow):
         self.view_group.button(1).setChecked(True)
         self._set_view(1)
         self.schedule_preview()
+
+    # ---- projects (.vibory)
+    def _project_dict(self):
+        clips = [{"path": d["path"], "ts": d["ts"], "te": d["te"]}
+                 for d in (self.listw.item(k).data(Qt.UserRole) for k in range(self.listw.count()))]
+        segs = [{"path": sg["path"], "start": sg["start"], "end": sg["end"], "fx": sg.get("fx") or {}}
+                for sg in self.segments()]
+        used = {c["path"] for c in clips} | {s_["path"] for s_ in segs}
+        return {"app": "VIBORY Studio", "version": VERSION, "clips": clips, "segments": segs,
+                "settings": self.read_settings().to_dict(),
+                "transcripts": {k: v for k, v in self.transcripts.items() if k in used}}
+
+    def save_project(self, as_new=False):
+        if not self.listw.count():
+            QMessageBox.information(self, APP_NAME, "ما فيه شي تحفظه — أضف مقاطع أول.")
+            return
+        path = self.project_path
+        if not path or as_new:
+            start = str(Path(self.listw.item(0).data(Qt.UserRole)["path"]).parent / "مشروعي.vibory")
+            path, _ = QFileDialog.getSaveFileName(self, "حفظ المشروع", start, "VIBORY Project (*.vibory)")
+            if not path:
+                return
+            if not path.lower().endswith(".vibory"):
+                path += ".vibory"
+        try:
+            Path(path).write_text(json.dumps(self._project_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError as ex:
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أحفظ:\n{ex}")
+            return
+        self.project_path = path
+        self.setWindowTitle(f"{Path(path).stem} — {APP_LATIN} {VERSION}")
+        self.status.setText(f"💾 انحفظ المشروع: {Path(path).name}")
+
+    def open_project(self):
+        path, _ = QFileDialog.getOpenFileName(self, "فتح مشروع", "", "VIBORY Project (*.vibory)")
+        if path:
+            self.load_project(path)
+
+    def load_project(self, path, is_autosave=False):
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+        except Exception as ex:  # noqa
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أفتح المشروع:\n{ex}")
+            return
+        if self.export_worker:
+            return
+        self.listw.clear()
+        self.seglist.clear()
+        missing = []
+        for c in data.get("clips", []):
+            if os.path.exists(c["path"]):
+                self.add_files([c["path"]])
+                it = self.listw.item(self.listw.count() - 1)
+                dd = it.data(Qt.UserRole)
+                dd["ts"], dd["te"] = c.get("ts", 0.0), c.get("te", 0.0)
+                it.setData(Qt.UserRole, dd)
+            else:
+                missing.append(c["path"])
+        infos = {self.listw.item(k).data(Qt.UserRole)["path"]: self.listw.item(k).data(Qt.UserRole)["info"]
+                 for k in range(self.listw.count())}
+        for sg in data.get("segments", []):
+            info = infos.get(sg["path"])
+            if info is None and os.path.exists(sg["path"]):
+                info = E.probe(sg["path"])
+            if info is not None:
+                self._append_segment(sg["path"], info, sg["start"], sg["end"], sg.get("fx") or {}, update=False)
+        self.transcripts.update(data.get("transcripts", {}))
+        if data.get("settings"):
+            self.apply_settings(E.Settings.from_dict(data["settings"]))
+        self._update_montage_info()
+        if not is_autosave:
+            self.project_path = path
+            self.setWindowTitle(f"{Path(path).stem} — {APP_LATIN} {VERSION}")
+        if self.listw.count():
+            self.listw.setCurrentRow(0)
+        self.status.setText("📂 رجعت المشروع ✓" + (f" — {len(missing)} مقطع ما لقيته" if missing else ""))
+        if missing:
+            QMessageBox.warning(self, APP_NAME, "هذي المقاطع ما لقيتها (يمكن انتقلت أو انحذفت):\n\n" +
+                                "\n".join(Path(m).name for m in missing))
+
+    def _autosave(self):
+        if self.listw.count():
+            try:
+                (data_dir() / "autosave.vibory").write_text(json.dumps(self._project_dict(), ensure_ascii=False),
+                                                            encoding="utf-8")
+            except OSError:
+                pass
+
+    def _offer_restore(self):
+        p = data_dir() / "autosave.vibory"
+        if self.listw.count() or not p.exists():
+            return
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:  # noqa
+            return
+        n, m = len(data.get("clips", [])), len(data.get("segments", []))
+        if not n:
+            return
+        r = QMessageBox.question(self, APP_NAME, f"تبي ترجع لآخر شغل؟\n\n{n} مقاطع" +
+                                 (f" • {m} لقطات في المونتاج" if m else ""))
+        if r == QMessageBox.Yes:
+            self.load_project(str(p), is_autosave=True)
+
+    # ---- update check (GitHub releases)
+    def _check_update(self):
+        def job():
+            req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
+                                         headers={"User-Agent": "VIBORY-Studio"})
+            with urllib.request.urlopen(req, timeout=6) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            return d.get("tag_name", ""), d.get("html_url", "")
+        w = FuncWorker(job)
+        w.result.connect(self._update_ready)
+        w.finished.connect(lambda w=w: self._workers.remove(w) if w in self._workers else None)
+        self._workers.append(w)
+        w.start()
+
+    def _update_ready(self, res):
+        if isinstance(res, Exception) or not res or not res[0]:
+            return
+        tag, url = res
+
+        def ver(x):
+            return tuple(int(n) for n in re.findall(r"\d+", x)[:3]) or (0,)
+        if ver(tag) > ver(VERSION):
+            self._update_url = url or self._update_url
+            self.update_btn.setText(f"⬆️  فيه تحديث جديد {tag}")
+            self.update_btn.show()
 
     # ---- guided tour
     def _offer_tour(self):
@@ -4720,6 +5169,7 @@ class MainWindow(QMainWindow):
         if self.cut_player:
             self.cut_player.stop()
         self._save_json("settings.json", self.read_settings().to_dict())
+        self._autosave()
         super().closeEvent(e)
 
 

@@ -926,6 +926,86 @@ def live_clip_command(src: str, dst: str, t: float, dur: float, s: Settings,
 TRANSITIONS = ["none", "fade", "fadewhite", "zoomin", "slideleft", "circleopen"]
 
 
+SLOW_SPEED = 0.5
+
+
+def seg_fx(seg: dict) -> dict:
+    fx = dict(seg.get("fx") or {})
+    return fx if any(fx.get(k) for k in ("zoom", "shake", "flash", "slow")) else {}
+
+
+def seg_timing(seg: dict) -> tuple[float, float, float, float]:
+    """-> (kill moment t0, slow-mo start A, slow-mo end B, extra seconds) in SEGMENT time."""
+    d = max(0.2, float(seg["end"]) - float(seg["start"]))
+    fx = seg_fx(seg)
+    at = fx.get("at")
+    t0 = (float(at) - float(seg["start"])) if at is not None else d * 0.6
+    t0 = min(max(0.1, t0), d - 0.1)
+    if not fx.get("slow"):
+        return t0, t0, t0, 0.0
+    A, B = max(0.0, t0 - 0.35), min(d, t0 + 0.75)
+    return t0, A, B, (B - A) * (1 / SLOW_SPEED - 1)
+
+
+def seg_out_time(seg: dict, t: float) -> float:
+    """Segment-local source time -> segment-local output time (slow-mo stretches the middle)."""
+    t0, A, B, extra = seg_timing(seg)
+    if extra <= 0 or t <= A:
+        return t
+    if t <= B:
+        return A + (t - A) / SLOW_SPEED
+    return t + extra
+
+
+def _fx_parts(i: int, seg: dict, d: float, F: int, TW: int, TH: int) -> tuple[list[str], float]:
+    """[vn{i}]/[an{i}] -> [v{i}]/[a{i}] with kill effects. Returns (filters, new duration)."""
+    fx = seg_fx(seg)
+    t0, A, B, extra = seg_timing(seg)
+    parts, v, a = [], f"vn{i}", f"an{i}"
+    if fx.get("slow") and B - A > 0.1:
+        pieces = [(0.0, A, 1.0)] if A > 0.04 else []
+        pieces.append((A, B, SLOW_SPEED))
+        if B < d - 0.04:
+            pieces.append((B, d, 1.0))
+        k = len(pieces)
+        vl = "".join(f"[{v}p{j}]" for j in range(k))
+        al = "".join(f"[{a}p{j}]" for j in range(k))
+        parts.append(f"[{v}]split={k}{vl}" if k > 1 else f"[{v}]null{vl}")
+        parts.append(f"[{a}]asplit={k}{al}" if k > 1 else f"[{a}]anull{al}")
+        vo, ao = "", ""
+        for j, (x0, x1, sp) in enumerate(pieces):
+            slow = f",setpts=(PTS-STARTPTS)/{_f(sp)}" if sp != 1.0 else ",setpts=PTS-STARTPTS"
+            parts.append(f"[{v}p{j}]trim=start={_f(x0)}:end={_f(x1)}{slow}[{v}q{j}]")
+            tempo = f",atempo={_f(sp)}" if sp != 1.0 else ""
+            parts.append(f"[{a}p{j}]atrim=start={_f(x0)}:end={_f(x1)},asetpts=PTS-STARTPTS{tempo}[{a}q{j}]")
+            vo += f"[{v}q{j}]"
+            ao += f"[{a}q{j}]"
+        parts.append(f"{vo}concat=n={k}:v=1:a=0,fps={F}[{v}s]")
+        parts.append(f"{ao}concat=n={k}:v=0:a=1[{a}s]")
+        v, a = f"{v}s", f"{a}s"
+        t0 = A + (t0 - A) / SLOW_SPEED
+        d = d + extra
+    chain = []
+    if fx.get("zoom") or fx.get("shake"):
+        base = 1.08 if fx.get("shake") else 1.0
+        T = _f(t0)
+        z = f"{base}" + (f"+0.3*exp(-pow((it-{T})/0.22,2))" if fx.get("zoom") else "")
+        sx = sy = ""
+        if fx.get("shake"):
+            sx = f"+iw*0.022*sin(it*63)*exp(-pow((it-{T})/0.4,2))"
+            sy = f"+ih*0.018*cos(it*71)*exp(-pow((it-{T})/0.4,2))"
+        chain.append(f"zoompan=z='{z}':x='iw/2-(iw/zoom/2){sx}':y='ih/2-(ih/zoom/2){sy}':"
+                     f"d=1:s={TW}x{TH}:fps={F}")
+    if fx.get("flash"):
+        T0, T1, T2 = _f(t0), _f(t0 + 0.05), _f(t0 + 0.14)
+        chain.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=fill:enable='between(t,{T0},{T1})'")
+        chain.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.4:t=fill:enable='between(t,{T1},{T2})'")
+    chain += ["setsar=1", "format=yuv420p", "setpts=PTS-STARTPTS"]
+    parts.append(f"[{v}]" + ",".join(chain) + f"[v{i}]")
+    parts.append(f"[{a}]asetpts=PTS-STARTPTS[a{i}]")
+    return parts, d
+
+
 def out_dims(s: Settings, info: MediaInfo) -> tuple[int, int]:
     if s.layout != "landscape":
         return 1080, 1920
@@ -964,10 +1044,15 @@ def montage_command(segments: list[dict], s: Settings, dst: str,
         info = sg["info"]
         parts.append(build_graph(ls, info, src=f"{i}:v", out=f"g{i}", ov_label=f"{n + i}:v",
                                  prefix=f"s{i}_"))
+        has_fx = bool(seg_fx(sg))
+        vlab, alab = (f"vn{i}", f"an{i}") if has_fx else (f"v{i}", f"a{i}")
         parts.append(f"[g{i}]scale={TW}:{TH}:force_original_aspect_ratio=decrease:flags=lanczos,"
                      f"pad={TW}:{TH}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={F},setpts=PTS-STARTPTS,"
-                     f"trim=duration={_f(durs[i])},setpts=PTS-STARTPTS,format=yuv420p[v{i}]")
-        parts.append(audio_graph(ls, info, i, f"a{i}", durs[i], prefix=f"s{i}_"))
+                     f"trim=duration={_f(durs[i])},setpts=PTS-STARTPTS,format=yuv420p[{vlab}]")
+        parts.append(audio_graph(ls, info, i, alab, durs[i], prefix=f"s{i}_"))
+        if has_fx:
+            fxp, durs[i] = _fx_parts(i, sg, durs[i], F, TW, TH)
+            parts += fxp
     td = min(float(s.transition_dur), min(durs) / 2.5) if n > 1 else 0
     if n == 1:
         parts.append("[v0]null[vout];[a0]anull[amain]")
