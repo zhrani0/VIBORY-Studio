@@ -68,6 +68,7 @@ class MediaInfo:
     duration: float = 0.0
     has_audio: bool = True
     audio_tracks: list = field(default_factory=list)   # [{"title":..., "channels":..}]
+    vcodec: str = ""
 
 
 def probe(path: str) -> MediaInfo:
@@ -94,6 +95,7 @@ def probe(path: str) -> MediaInfo:
         info.audio_tracks.append({"title": title, "channels": int(a.get("channels") or 2)})
     if vids:
         v = vids[0]
+        info.vcodec = str(v.get("codec_name") or "")
         info.width = int(v.get("width") or info.width)
         info.height = int(v.get("height") or info.height)
         fr = v.get("r_frame_rate", "60/1")
@@ -1188,3 +1190,45 @@ BUILTIN_PRESETS: dict[str, dict] = {
     "طبيعي محسّن (بدون فلتر)": dict(lut="", lut_strength=0.0, contrast=1.06,
                                    saturation=1.08, vibrance=0.25, denoise=1, sharpen=0.5),
 }
+
+
+# --------------------------------------------------------------------------
+# Upload copies tuned for each platform (they re-encode everything: hand them
+# exactly what they like so their encoder has nothing to fight with)
+# --------------------------------------------------------------------------
+PLATFORM_SPECS = {
+    # TikTok plays 1080p; 60 fps is shown, so keep it when the source has it
+    "tiktok": dict(w=1080, h=1920, fps_hi=60, fps_lo=30, kbps_hi=16000, kbps_lo=12000, akbps=192),
+    # Reels: 30 fps (60 gains nothing after compression), 8-12 Mbps sweet spot
+    "instagram": dict(w=1080, h=1920, fps_hi=30, fps_lo=30, kbps_hi=11000, kbps_lo=11000, akbps=192),
+    "youtube": dict(w=1080, h=1920, fps_hi=60, fps_lo=30, kbps_hi=16000, kbps_lo=12000, akbps=192),
+}
+
+
+def platform_ready(info: MediaInfo, platform: str) -> bool:
+    """True when the file already matches what the platform wants (no copy needed)."""
+    sp = PLATFORM_SPECS.get(platform)
+    if not sp or not info.width:
+        return False
+    fps_ok = info.fps <= sp["fps_hi"] + 0.5 and abs(info.fps - round(info.fps)) < 0.05
+    return info.width == sp["w"] and info.height == sp["h"] and fps_ok and \
+        (getattr(info, "vcodec", "h264") in ("h264", ""))
+
+
+def platform_copy_command(src: str, dst: str, platform: str, info: MediaInfo) -> tuple[list[str], float]:
+    """1080x1920, H.264 High, constant frame rate, capped VBR, AAC 48 kHz, faststart."""
+    sp = PLATFORM_SPECS[platform]
+    hi = info.fps >= 50
+    fps = sp["fps_hi"] if hi else sp["fps_lo"]
+    kb = sp["kbps_hi"] if fps >= 50 else sp["kbps_lo"]
+    W, H = sp["w"], sp["h"]
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+          f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p")
+    cmd = [FFMPEG, "-y", "-hide_banner", "-nostats", "-i", src, "-map", "0:v:0", "-map", "0:a:0?",
+           "-vf", vf, "-c:v", "libx264", "-preset", "slow", "-profile:v", "high", "-level:v", "4.2",
+           "-b:v", f"{kb}k", "-maxrate", f"{int(kb * 1.35)}k", "-bufsize", f"{kb * 2}k",
+           "-g", str(fps * 2), "-bf", "2", "-fps_mode", "cfr",
+           "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+           "-c:a", "aac", "-b:a", f"{sp['akbps']}k", "-ar", "48000", "-ac", "2",
+           "-movflags", "+faststart", "-progress", "pipe:1", dst]
+    return cmd, info.duration
