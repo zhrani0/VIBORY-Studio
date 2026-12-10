@@ -52,7 +52,7 @@ except Exception:  # noqa
 APP_NAME = "NOVA Studio"
 APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "1.4"
+VERSION = "1.4.1"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
@@ -2998,13 +2998,13 @@ class MainWindow(QMainWindow):
 
     def _pub_open(self, where, path, cap):
         name = {"tiktok": "تيك توك", "instagram": "إنستقرام", "youtube": "يوتيوب"}[where]
-        if UP.HAVE_WEB:
-            win = UP.UploadWindow(data_dir(), where, path, cap)
+        if UP.available():
+            win = UP.UploadPanel(data_dir(), where, path, cap)
             win.setWindowIcon(self.windowIcon())
             self._upwins = [w for w in getattr(self, "_upwins", []) if w.isVisible()] + [win]
             win.show()
-            self.pub_steps.setText(f"✅ فتحت لك نافذة {name}: أول مرة سجّل دخولك، وبعدها البرنامج يرفع المقطع "
-                                   "ويكتب الكابشن لحاله. أنت بس راجع واضغط Post.")
+            self.pub_steps.setText(f"✅ فتحت لك {name} في نافذة Chrome خاصة بالبرنامج: أول مرة سجّل دخولك، "
+                                   "وبعدها البرنامج يرفع المقطع ويكتب الكابشن لحاله. أنت بس راجع واضغط Post.")
             if where == "instagram":
                 self.pub_steps.setText(self.pub_steps.text() + "\nفي إنستقرام: لو طلع لك القص مربع، اختر «Original» عشان يبقى عمودي.")
             self.pub_steps.show()

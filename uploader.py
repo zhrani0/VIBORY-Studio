@@ -1,244 +1,383 @@
 """
-NOVA Studio - one-click upload window (TikTok / Instagram / YouTube) in a built-in browser.
+NOVA Studio - one-click upload to TikTok / Instagram / YouTube through your own browser.
 
-You sign in once (the session is kept in the app's data folder, nothing else is stored).
-Then the window opens the platform's upload page, picks YOUR video by itself the moment the
-site asks for a file, and types the caption. You check it and press Post yourself.
+Opens Google Chrome (or Edge, which every Windows has, when Chrome isn't installed) in a clean app window with
+its own NOVA profile, so you sign in once and it remembers you. NOVA drives that window over the
+browser's local debugging port (it only listens on 127.0.0.1): it opens the upload page, hands
+the site YOUR video file directly, and types the caption. You check it and press Post yourself.
+
+A real browser is used (not a built-in one) because the platforms test the video inside the
+browser before uploading, and only a full browser has the H.264 / AAC decoders for that.
 """
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import socket
+import subprocess
+import time
+import urllib.request
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, QPointF, QEvent
-from PySide6.QtGui import QMouseEvent, QGuiApplication
-from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
-                               QApplication)
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame
 
 try:
-    from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
-    from PySide6.QtWebEngineWidgets import QWebEngineView
-    HAVE_WEB = True
+    import websocket  # websocket-client
+    HAVE_WS = True
 except Exception:  # noqa
-    HAVE_WEB = False
+    HAVE_WS = False
 
 UPLOAD_URLS = {
     "tiktok": "https://www.tiktok.com/tiktokstudio/upload?from=webapp",
     "instagram": "https://www.instagram.com/",
     "youtube": "https://www.youtube.com/upload",
 }
+HOSTS = {"tiktok": "tiktok.com", "instagram": "instagram.com", "youtube": "youtube.com"}
 NAMES = {"tiktok": "تيك توك", "instagram": "إنستقرام", "youtube": "يوتيوب"}
-CHROME_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-             "Chrome/130.0.0.0 Safari/537.36")
+_NOWIN = 0x08000000 if os.name == "nt" else 0
 
-# One JS probe, run every ~1.2 s. It never posts anything: it reports what is on screen,
-# where the next thing to click is, and fills the caption box when it shows up.
+
+def find_browser() -> str:
+    """Google Chrome first, then Edge (ships with Windows), Brave, Chromium."""
+    cands = []
+    if os.name == "nt":
+        pf = [os.environ.get(k, "") for k in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA")]
+        for base in filter(None, pf):
+            cands.append(os.path.join(base, r"Google\Chrome\Application\chrome.exe"))
+        for base in filter(None, pf):
+            cands.append(os.path.join(base, r"Microsoft\Edge\Application\msedge.exe"))
+        for base in filter(None, pf):
+            cands.append(os.path.join(base, r"BraveSoftware\Brave-Browser\Application\brave.exe"))
+    else:
+        for n in ("google-chrome", "microsoft-edge", "chromium", "chromium-browser", "brave-browser"):
+            p = shutil.which(n)
+            if p:
+                cands.append(p)
+        cands += [os.environ.get("NOVA_BROWSER", "")]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def available() -> bool:
+    return HAVE_WS and bool(find_browser())
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def _http_json(port, path, timeout=2.0):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
+    with opener.open(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+# Reports what is on screen and where the next button is; fills nothing by itself.
 PROBE_JS = r"""
-(function(site, caption, filled){
+(function(site){
   const vis = el => { if (!el) return false; const r = el.getBoundingClientRect();
                       return r.width > 4 && r.height > 4 && r.bottom > 0 && r.right > 0; };
   const rect = el => { const r = el.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]; };
   const byText = (re, sel) => {
-    const els = document.querySelectorAll(sel || 'button, [role=button], a, div[tabindex], span');
+    const els = document.querySelectorAll(sel || 'button, [role=button], a, span');
     for (const el of els) { const t = (el.innerText || el.getAttribute('aria-label') || '').trim();
       if (t && t.length < 40 && re.test(t) && vis(el)) return el; }
     return null; };
-  const out = {state: 'loading', click: null, filled: filled};
+  const out = {state: 'loading', click: null, input: false, caption: null};
   const url = location.href;
-  const fill = (el) => {
-    if (!el || filled || !caption) return;
-    el.focus();
-    document.execCommand('selectAll', false, null);
-    document.execCommand('insertText', false, caption);
-    out.filled = true;
-  };
+  const mark = el => { document.querySelectorAll('[data-nova]').forEach(e => e.removeAttribute('data-nova'));
+                       el.setAttribute('data-nova', '1'); };
   if (site === 'tiktok') {
     if (/login|signup/.test(url)) { out.state = 'login'; return JSON.stringify(out); }
     const ed = document.querySelector('.public-DraftEditor-content, div[contenteditable="true"]');
-    if (ed && vis(ed)) { fill(ed); out.state = out.filled ? 'ready' : 'caption'; return JSON.stringify(out); }
+    if (ed && vis(ed)) { mark(ed); out.state = 'caption'; out.caption = rect(ed); return JSON.stringify(out); }
     const inp = document.querySelector('input[type=file]');
-    if (inp) {
-      let b = byText(/select video|select file|اختيار (ال)?فيديو|اختر (ال)?فيديو|تحديد فيديو|اختيار ملف/i, 'button, [role=button]');
-      if (!b) { let p = inp.parentElement; while (p && !(vis(p) && p.getBoundingClientRect().height > 80)) p = p.parentElement; b = p; }
-      if (b) out.click = rect(b);
-      out.state = 'pick';
-    }
+    if (inp) { mark(inp); out.input = true; out.state = 'pick'; }
     return JSON.stringify(out);
   }
   if (site === 'instagram') {
     if (document.querySelector('input[name=username], input[name=email]') || /accounts\/login/.test(url)) {
       out.state = 'login'; return JSON.stringify(out); }
-    const cap = document.querySelector('div[aria-label^="Write a caption"], div[aria-label*="caption" i][contenteditable="true"], div[aria-label*="تسمية" i][contenteditable="true"], div[role=dialog] div[contenteditable="true"]');
-    if (cap && vis(cap)) { fill(cap); out.state = out.filled ? 'ready' : 'caption'; return JSON.stringify(out); }
     const dlg = [...document.querySelectorAll('div[role=dialog]')].find(vis);
+    const cap = document.querySelector('div[aria-label^="Write a caption"], div[role=dialog] div[contenteditable="true"]');
+    if (cap && vis(cap)) { mark(cap); out.state = 'caption'; out.caption = rect(cap); return JSON.stringify(out); }
     if (dlg) {
+      const inp = dlg.querySelector('input[type=file]') || document.querySelector('input[type=file]');
       const pick = byText(/select from (computer|device)|اختيار من (الكمبيوتر|الجهاز)|اختر من (الكمبيوتر|الجهاز)/i, 'button');
-      if (pick) { out.click = rect(pick); out.state = 'pick'; return JSON.stringify(out); }
+      if (inp && pick) { mark(inp); out.input = true; out.state = 'pick'; return JSON.stringify(out); }
       const nxt = byText(/^(next|التالي)$/i, 'div[role=button], button');
       if (nxt) { out.click = rect(nxt); out.state = 'next'; return JSON.stringify(out); }
       out.state = 'dialog'; return JSON.stringify(out);
     }
+    const post = byText(/^(post|منشور)$/i, 'a, span, div[role=button]');
+    const menuOpen = [...document.querySelectorAll('[role=menu], [role=dialog]')].some(vis);
+    if (post && menuOpen) { out.click = rect(post); out.state = 'menu'; return JSON.stringify(out); }
     const create = document.querySelector('svg[aria-label="New post"], svg[aria-label="Create"], svg[aria-label="منشور جديد"], svg[aria-label="إنشاء"]');
     let c = create ? create.closest('a, div[role=button], [role=link], span') : null;
     if (!c) c = byText(/^(create|إنشاء)$/i, 'a, span, div[role=button]');
     if (c) { out.click = rect(c); out.state = 'create'; }
-    const post = byText(/^(post|منشور)$/i, 'a, span, div[role=button]');
-    if (post && create && [...document.querySelectorAll('[role=menu], [role=dialog]')].some(vis)) { out.click = rect(post); out.state = 'menu'; }
     return JSON.stringify(out);
   }
   if (site === 'youtube') {
     if (/accounts\.google|ServiceLogin|signin/.test(url)) { out.state = 'login'; return JSON.stringify(out); }
     const ed = document.querySelector('#title-textarea #textbox, ytcp-social-suggestions-textbox #textbox');
-    if (ed && vis(ed)) { fill(ed); out.state = out.filled ? 'ready' : 'caption'; return JSON.stringify(out); }
-    const b = document.querySelector('#select-files-button, ytcp-uploads-file-picker #select-files-button');
-    if (b && vis(b)) { out.click = rect(b); out.state = 'pick'; }
+    if (ed && vis(ed)) { mark(ed); out.state = 'caption'; out.caption = rect(ed); return JSON.stringify(out); }
+    const inp = document.querySelector('input[type=file]');
+    if (inp) { mark(inp); out.input = true; out.state = 'pick'; }
     return JSON.stringify(out);
   }
   return JSON.stringify(out);
-})(%s, %s, %s)
+})(%s)
 """
 
 
-if HAVE_WEB:
-    class AutoFilePage(QWebEnginePage):
-        """Answers the site's 'choose a file' dialog with our video."""
+class CDP:
+    """Tiny Chrome DevTools Protocol client (one page)."""
 
-        def __init__(self, profile, parent=None):
-            super().__init__(profile, parent)
-            self.video = ""
-            self.picked = 0
+    def __init__(self, ws_url):
+        self.ws = websocket.create_connection(ws_url, timeout=10, suppress_origin=True,
+                                              http_no_proxy=["127.0.0.1", "localhost"])
+        self.n = 0
+        self.events = []
 
-        def chooseFiles(self, mode, old, mimes):  # noqa: N802 (Qt name)
-            if self.video and Path(self.video).exists():
-                self.picked += 1
-                return [self.video]
-            return super().chooseFiles(mode, old, mimes)
+    def call(self, method, **params):
+        self.n += 1
+        mid = self.n
+        self.ws.send(json.dumps({"id": mid, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv())
+            if msg.get("id") == mid:
+                if "error" in msg:
+                    raise RuntimeError(msg["error"].get("message", "cdp error"))
+                return msg.get("result", {})
+            if "method" in msg:
+                self.events.append(msg)
+
+    def eval(self, js):
+        r = self.call("Runtime.evaluate", expression=js, returnByValue=True, awaitPromise=False)
+        return (r.get("result") or {}).get("value")
+
+    def node(self, selector):
+        r = self.call("Runtime.evaluate", expression=f"document.querySelector({json.dumps(selector)})")
+        return (r.get("result") or {}).get("objectId")
+
+    def click(self, x, y):
+        for t in ("mousePressed", "mouseReleased"):
+            self.call("Input.dispatchMouseEvent", type=t, x=float(x), y=float(y), button="left", clickCount=1)
+
+    def close(self):
+        try:
+            self.ws.close()
+        except Exception:  # noqa
+            pass
 
 
-_PROFILE = None
+class UploadDriver(QThread):
+    status = Signal(str, str)     # state, extra text
+    failed = Signal(str)
 
+    def __init__(self, data_dir, site, video, caption):
+        super().__init__()
+        self.data_dir, self.site, self.video, self.caption = Path(data_dir), site, video, caption
+        self._stop = False
+        self._restart = False
 
-def _profile(data_dir: Path):
-    global _PROFILE
-    if _PROFILE is None:
-        p = QWebEngineProfile("nova-upload")
-        store = Path(data_dir) / "web"
-        store.mkdir(parents=True, exist_ok=True)
-        p.setPersistentStoragePath(str(store / "storage"))
-        p.setCachePath(str(store / "cache"))
-        p.setPersistentCookiesPolicy(QWebEngineProfile.ForcePersistentCookies)
-        p.setHttpUserAgent(CHROME_UA)
-        _PROFILE = p
-    return _PROFILE
-
-
-class UploadWindow(QWidget):
-    STATUS = {
-        "loading": "⏳ أفتح صفحة الرفع…",
-        "login": "🔐 سجّل دخولك مرة وحدة بس — بعدها البرنامج يتذكرك",
-        "create": "⏳ أفتح نافذة منشور جديد…",
-        "menu": "⏳ أختار «منشور»…",
-        "dialog": "⏳ أجهز اختيار المقطع…",
-        "pick": "⬆️ أختار مقطعك وأبدأ الرفع…",
-        "next": "⏭ أكمل للكابشن…",
-        "caption": "✍️ أحط الكابشن…",
-        "ready": "✅ المقطع انرفع والكابشن انكتب — راجعه واضغط «Post / Share / نشر» بنفسك",
-    }
-
-    def __init__(self, data_dir, site: str, video: str, caption: str, parent=None):
-        super().__init__(parent, Qt.Window)
-        self.site, self.video, self.caption = site, video, caption
-        self.setWindowTitle(f"NOVA — النشر على {NAMES.get(site, site)}")
-        self.resize(1280, 860)
-        self.setLayoutDirection(Qt.RightToLeft)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
-        lay.setSpacing(8)
-        bar = QFrame(objectName="Pill")
-        bl = QHBoxLayout(bar)
-        bl.setContentsMargins(14, 8, 8, 8)
-        bl.setSpacing(8)
-        self.status = QLabel(self.STATUS["loading"])
-        self.status.setStyleSheet("font-size:14px;font-weight:600;")
-        self.status.setWordWrap(True)
-        bl.addWidget(self.status, 1)
-        self.hint = QLabel("لو ما بدأ الرفع لحاله: اضغط زر اختيار الملف في الصفحة — مقطعك ينختار تلقائيًا", objectName="Muted")
-        self.hint.setWordWrap(True)
-        self.hint.hide()
-        bl.addWidget(self.hint, 1)
-        cp = QPushButton("نسخ الكابشن")
-        cp.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.caption))
-        bl.addWidget(cp)
-        again = QPushButton("ابدأ من جديد")
-        again.clicked.connect(self.restart)
-        bl.addWidget(again)
-        lay.addWidget(bar)
-        self.view = QWebEngineView(self)
-        self.page = AutoFilePage(_profile(data_dir), self.view)
-        self.page.video = video
-        self.view.setPage(self.page)
-        s = self.page.settings()
-        s.setAttribute(QWebEngineSettings.JavascriptCanAccessClipboard, True)
-        s.setAttribute(QWebEngineSettings.FullScreenSupportEnabled, True)
-        lay.addWidget(self.view, 1)
-        self.filled = False
-        self.clicks = 0
-        self.last_state = ""
-        self.ticks = 0
-        self.timer = QTimer(self, interval=1200)
-        self.timer.timeout.connect(self._tick)
-        self.page.loadFinished.connect(lambda ok: self.timer.start())
-        QGuiApplication.clipboard().setText(caption)
-        self.view.load(QUrl(UPLOAD_URLS[site]))
+    def stop(self):
+        self._stop = True
 
     def restart(self):
-        self.filled = False
-        self.clicks = 0
-        self.page.picked = 0
-        self.view.load(QUrl(UPLOAD_URLS[self.site]))
+        self._restart = True
 
-    def _tick(self):
-        self.ticks += 1
-        js = PROBE_JS % (json.dumps(self.site), json.dumps(self.caption), "true" if self.filled else "false")
-        self.page.runJavaScript(js, 0, self._on_probe)
-
-    def _on_probe(self, res):
+    # --- browser
+    def _launch(self):
+        prof = self.data_dir / "browser"
+        prof.mkdir(parents=True, exist_ok=True)
+        portf = prof / "nova_port.txt"
         try:
-            d = json.loads(res or "{}")
-        except (TypeError, ValueError):
-            return
-        st = d.get("state", "loading")
-        if d.get("filled"):
-            self.filled = True
-        if st != self.last_state:
-            self.last_state = st
-            self.clicks = 0
-        self.status.setText(self.STATUS.get(st, self.STATUS["loading"]))
-        # after a while without progress, tell the person the one thing to do
-        self.hint.setVisible(st in ("pick", "dialog", "create", "loading") and self.ticks > 12 and not self.page.picked)
-        if st == "ready":
-            self.timer.setInterval(4000)
-            return
-        pt = d.get("click")
-        # click at most a few times per state, and never once the file was given (except 'next')
-        if pt and self.clicks < 3 and (st == "next" or not self.page.picked or st in ("create", "menu")):
-            if st == "pick" and self.page.picked:
-                return
-            self.clicks += 1
-            self._click(pt[0], pt[1])
+            port = int(portf.read_text())
+            _http_json(port, "/json/version", 1.0)
+            self._open_tab(port)   # already open: just open a new upload page in it
+            return port
+        except Exception:  # noqa
+            pass
+        exe = find_browser()
+        if not exe:
+            raise RuntimeError("ما لقيت Google Chrome ولا Edge على جهازك.")
+        port = _free_port()
+        args = [exe, f"--remote-debugging-port={port}", "--remote-allow-origins=*",
+                f"--user-data-dir={prof}", "--no-first-run", "--no-default-browser-check",
+                "--disable-features=Translate", f"--app={UPLOAD_URLS[self.site]}", "--window-size=1280,900"]
+        if os.environ.get("NOVA_BROWSER_HEADLESS"):
+            args.append("--headless=new")
+        subprocess.Popen(args, creationflags=_NOWIN, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(60):
+            try:
+                _http_json(port, "/json/version", 1.0)
+                portf.write_text(str(port))
+                return port
+            except Exception:  # noqa
+                time.sleep(0.25)
+        raise RuntimeError("المتصفح ما فتح — جرّب مرة ثانية.")
 
-    def _click(self, x, y):
-        """A real (trusted) mouse click inside the page, so the site may open its file picker."""
-        target = self.view.focusProxy() or self.view
-        z = self.view.zoomFactor()
-        pos = QPointF(x * z, y * z)
-        gpos = QPointF(target.mapToGlobal(pos.toPoint()))
-        for et in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
-            ev = QMouseEvent(et, pos, gpos, Qt.LeftButton,
-                             Qt.LeftButton if et == QEvent.MouseButtonPress else Qt.NoButton, Qt.NoModifier)
-            QApplication.sendEvent(target, ev)
+    def _open_tab(self, port):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/json/new?{UPLOAD_URLS[self.site]}", method="PUT")
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(req, timeout=3).read()
+
+    def _page_ws(self, port):
+        host = HOSTS[self.site]
+        for _ in range(40):
+            try:
+                pages = [p for p in _http_json(port, "/json") if p.get("type") == "page"]
+            except Exception:  # noqa
+                pages = []
+            mine = [p for p in pages if host in p.get("url", "") or p.get("url", "").startswith("file:")]
+            if mine:
+                return mine[0]["webSocketDebuggerUrl"]
+            time.sleep(0.25)
+        raise RuntimeError("ما لقيت صفحة الرفع في المتصفح.")
+
+    # --- main loop
+    def run(self):
+        try:
+            if not HAVE_WS:
+                raise RuntimeError("websocket-client غير مثبت")
+            port = self._launch()
+            cdp = CDP(self._page_ws(port))
+        except Exception as ex:  # noqa
+            self.failed.emit(str(ex))
+            return
+        given = False
+        filled = False
+        clicks: dict = {}
+        last = ""
+        t0 = time.time()
+        try:
+            cdp.call("Page.enable")
+            cdp.call("Page.setInterceptFileChooserDialog", enabled=True)
+        except Exception:  # noqa
+            pass
+        while not self._stop:
+            try:
+                if self._restart:
+                    self._restart = False
+                    given = filled = False
+                    clicks.clear()
+                    cdp.call("Page.navigate", url=UPLOAD_URLS[self.site])
+                    time.sleep(2)
+                # a file dialog the site opened by itself -> answer with our video
+                for ev in [e for e in cdp.events if e.get("method") == "Page.fileChooserOpened"]:
+                    bid = ev["params"].get("backendNodeId")
+                    if bid:
+                        cdp.call("DOM.setFileInputFiles", files=[self.video], backendNodeId=bid)
+                        given = True
+                cdp.events.clear()
+                d = json.loads(cdp.eval(PROBE_JS % json.dumps(self.site)) or "{}")
+                st = d.get("state", "loading")
+                if st != last:
+                    last = st
+                    clicks[st] = 0
+                if st == "pick" and d.get("input") and not given:
+                    oid = cdp.node("[data-nova]")
+                    if oid:
+                        cdp.call("DOM.setFileInputFiles", files=[self.video], objectId=oid)
+                        given = True
+                elif st in ("create", "menu", "next") and d.get("click") and clicks.get(st, 0) < 3:
+                    clicks[st] = clicks.get(st, 0) + 1
+                    cdp.click(*d["click"])
+                elif st == "caption" and not filled and self.caption:
+                    cdp.click(*d["caption"])
+                    cdp.eval("(function(){const e=document.querySelector('[data-nova]'); if(e){e.focus();"
+                             "document.execCommand('selectAll', false, null);}})()")
+                    cdp.call("Input.insertText", text=self.caption)
+                    filled = True
+                show = "ready" if filled else ("uploading" if given and st in ("pick", "loading", "dialog") else st)
+                self.status.emit(show, "" if given or time.time() - t0 < 25 else "hint")
+            except websocket.WebSocketConnectionClosedException:
+                self.status.emit("closed", "")
+                break
+            except Exception:  # noqa
+                pass
+            time.sleep(1.2 if not filled else 3.0)
+        cdp.close()
+
+
+class UploadPanel(QWidget):
+    """Small NOVA window that follows the upload happening in the browser window."""
+    STATUS = {
+        "loading": "⏳ أفتح صفحة الرفع في المتصفح…",
+        "login": "🔐 سجّل دخولك في نافذة المتصفح — مرة وحدة بس، وبعدها يتذكرك",
+        "create": "⏳ أفتح «منشور جديد»…",
+        "menu": "⏳ أختار «منشور»…",
+        "dialog": "⏳ أجهز اختيار المقطع…",
+        "pick": "⬆️ أعطي المنصة مقطعك…",
+        "uploading": "⬆️ المقطع ينرفع…",
+        "next": "⏭ أكمل لخانة الكابشن…",
+        "caption": "✍️ أكتب الكابشن…",
+        "ready": "✅ المقطع انرفع والكابشن انكتب — راجعه في المتصفح واضغط Post / Share بنفسك",
+        "closed": "انقفلت نافذة المتصفح.",
+    }
+
+    def __init__(self, data_dir, site, video, caption, parent=None):
+        super().__init__(parent, Qt.Window | Qt.WindowStaysOnTopHint)
+        self.setWindowTitle(f"NOVA — الرفع على {NAMES.get(site, site)}")
+        self.setLayoutDirection(Qt.RightToLeft)
+        self.resize(560, 170)
+        self.caption = caption
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+        box = QFrame(objectName="Panel")
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(16, 14, 16, 14)
+        bl.setSpacing(8)
+        self.status = QLabel(self.STATUS["loading"])
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet("font-size:14px;font-weight:700;")
+        bl.addWidget(self.status)
+        self.hint = QLabel("لو ما بدأ الرفع لحاله: اضغط زر اختيار الملف في الصفحة — مقطعك ينختار تلقائيًا.\n"
+                           "والكابشن منسوخ، تقدر تلصقه بـ Ctrl+V.", objectName="Muted")
+        self.hint.setWordWrap(True)
+        self.hint.hide()
+        bl.addWidget(self.hint)
+        row = QHBoxLayout()
+        cp = QPushButton("نسخ الكابشن")
+        cp.clicked.connect(lambda: QGuiApplication.clipboard().setText(self.caption))
+        again = QPushButton("ابدأ من جديد")
+        close = QPushButton("إغلاق")
+        row.addWidget(cp)
+        row.addWidget(again)
+        row.addStretch(1)
+        row.addWidget(close)
+        bl.addLayout(row)
+        lay.addWidget(box)
+        QGuiApplication.clipboard().setText(caption)
+        self.driver = UploadDriver(data_dir, site, video, caption)
+        self.driver.status.connect(self._on_status)
+        self.driver.failed.connect(self._on_fail)
+        again.clicked.connect(self.driver.restart)
+        close.clicked.connect(self.close)
+        self.driver.start()
+
+    def _on_status(self, st, extra):
+        self.status.setText(self.STATUS.get(st, self.STATUS["loading"]))
+        self.hint.setVisible(extra == "hint" and st != "ready")
+
+    def _on_fail(self, msg):
+        self.status.setText("ما قدرت أفتح المتصفح: " + msg)
+        self.hint.show()
 
     def closeEvent(self, e):
-        self.timer.stop()
-        self.page.video = ""
+        self.driver.stop()
+        self.driver.wait(3000)
         super().closeEvent(e)
