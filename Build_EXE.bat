@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title VIBORY Studio - Build EXE
+title NOVA Studio - Build EXE
 
 if not exist ".venv\Scripts\python.exe" (
   echo Run Run.bat once first, then run this file.
@@ -15,18 +15,18 @@ if not exist "ffmpeg\bin\ffmpeg.exe" (
 )
 
 ".venv\Scripts\python.exe" -m pip install pyinstaller
-".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --windowed --collect-data cv2 --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all tokenizers --name VIBORYStudio --icon icon.ico app.py
+".venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --windowed --collect-data cv2 --collect-all faster_whisper --collect-all ctranslate2 --collect-all onnxruntime --collect-all tokenizers --exclude-module yt_dlp --name NovaStudio --icon icon.ico app.py
 if errorlevel 1 goto :fail
 
-xcopy "luts" "dist\VIBORYStudio\luts\" /E /I /Y >nul
-xcopy "ffmpeg" "dist\VIBORYStudio\ffmpeg\" /E /I /Y >nul
-copy /Y "avatar.png" "dist\VIBORYStudio\avatar.png" >nul
-xcopy "fonts" "dist\VIBORYStudio\fonts\" /E /I /Y >nul
+xcopy "luts" "dist\NovaStudio\luts\" /E /I /Y >nul
+xcopy "ffmpeg" "dist\NovaStudio\ffmpeg\" /E /I /Y >nul
+copy /Y "logo.png" "dist\NovaStudio\logo.png" >nul
+xcopy "fonts" "dist\NovaStudio\fonts\" /E /I /Y >nul
 
 echo.
-echo Done! Your program is in:  dist\VIBORYStudio\VIBORYStudio.exe
-echo You can copy the whole dist\VIBORYStudio folder anywhere.
-explorer "dist\VIBORYStudio"
+echo Done! Your program is in:  dist\NovaStudio\NovaStudio.exe
+echo You can copy the whole dist\NovaStudio folder anywhere.
+explorer "dist\NovaStudio"
 pause
 exit /b
 

@@ -1,5 +1,5 @@
 """
-VIBORY Studio - automatic action/highlight finder.
+NOVA Studio - automatic action/highlight finder.
 Listens to the game audio: gunfire bursts, explosions, kill sounds and you shouting
 make the audio loud AND dense with sharp hits. We score every 0.1 s, then pick the
 strongest moments and turn them into ready-made cuts.

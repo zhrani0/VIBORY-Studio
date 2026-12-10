@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title VIBORY Studio - GPU captions (optional)
+title NOVA Studio - GPU captions (optional)
 if not exist ".venv\Scripts\python.exe" (
   echo Run Run.bat once first.
   pause

@@ -1,5 +1,5 @@
 """
-Saql Studio  |  صقل ستوديو   v2
+NOVA Studio
 Gameplay + facecam clip enhancer for TikTok / Instagram / YouTube.
 """
 from __future__ import annotations
@@ -37,6 +37,7 @@ import engine as E
 import facecam as FC
 import captions as CAP
 import highlights as HL
+import downloader as DL
 import urllib.request
 import webbrowser
 
@@ -47,15 +48,15 @@ try:
 except Exception:  # noqa
     HAVE_MM = False
 
-APP_NAME = "VIBORY Studio"
-APP_LATIN = "VIBORY Studio"
+APP_NAME = "NOVA Studio"
+APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "1.2"
+VERSION = "1.3"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
 LUT_NAMES = {
-    "WZ_Punch_TealOrange.cube": "وورزون حاد — Teal & Orange",
+    "WZ_Punch_TealOrange.cube": "سينمائي حاد — Teal & Orange",
     "WZ_Vivid_Clean.cube": "زاهي ونظيف",
     "WZ_Tactical_Cold.cube": "بارد تكتيكي",
     "WZ_Night_Neon.cube": "ليلي نيون",
@@ -67,101 +68,121 @@ COLOR_KEYS = ["lut", "lut_strength", "contrast", "brightness", "saturation", "ga
 # --------------------------------------------------------------------------
 # Theme
 # --------------------------------------------------------------------------
-ACCENT = "#E5101E"
-ACCENT2 = "#FF4F5A"
-DARKRED = "#5A0C12"
-RING = "#1B1B1D"
+ACCENT = "#38BDF8"      # ice blue
+ACCENT2 = "#9BE3FF"     # frost
+ICE_DEEP = "#0EA5E9"
+NAVY = "#0B3A66"
+INK = "#03111F"         # dark text on ice buttons
+RING = "#101A2B"
 GOOD = "#34D399"
 BAD = "#FB7185"
 QSS = f"""
-* {{ color: #ECECEE; font-size: 13px; }}
-QMainWindow, QDialog {{ background: #08080A; }}
-QFrame#Panel {{ background: rgba(14, 14, 17, 0.90); border: 1px solid rgba(255,255,255,0.06);
-               border-radius: 18px; }}
-QFrame#Card {{ background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.06);
-              border-radius: 14px; }}
+* {{ color: #E8F0FA; font-size: 13px; }}
+QMainWindow, QDialog {{ background: #050A14; }}
+QFrame#Panel {{ background: rgba(10, 18, 33, 0.86); border: 1px solid rgba(125,211,252,0.10);
+               border-radius: 20px; }}
+QFrame#Card {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(56,189,248,0.055), stop:1 rgba(56,189,248,0.015));
+              border: 1px solid rgba(125,211,252,0.10); border-radius: 16px; }}
+QFrame#Card:hover {{ border-color: rgba(125,211,252,0.22); }}
 QLabel#CardTitle {{ font-size: 14px; font-weight: 800; color: #FFFFFF; }}
-QLabel#CardIcon {{ font-size: 15px; background: rgba(229,16,30,0.16); border-radius: 9px;
-                  min-width: 30px; max-width: 30px; min-height: 30px; max-height: 30px; }}
-QLabel#Muted {{ color: #8F8F98; font-size: 12px; }}
+QLabel#CardIcon {{ font-size: 15px; border-radius: 10px; border: 1px solid rgba(125,211,252,0.25);
+                  background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 rgba(56,189,248,0.28), stop:1 rgba(11,58,102,0.35));
+                  min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; }}
+QLabel#Muted {{ color: #8496B0; font-size: 12px; }}
 QLabel#Value {{ color: {ACCENT2}; font-weight: 700; min-width: 46px; }}
 QLabel#Badge {{ border-radius: 11px; padding: 5px 12px; font-weight: 700; font-size: 12px; }}
-QLabel#Hint {{ color: #B4B4BC; font-size: 12px; background: rgba(255,79,90,0.07);
-              border: 1px solid rgba(255,79,90,0.18); border-radius: 9px; padding: 7px 9px; }}
+QLabel#Hint {{ color: #B9CCE3; font-size: 12px; background: rgba(56,189,248,0.07);
+              border: 1px solid rgba(125,211,252,0.18); border-radius: 10px; padding: 8px 10px; }}
 QScrollArea {{ background: transparent; border: none; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 4px 1px; }}
-QScrollBar::handle:vertical {{ background: rgba(255,255,255,0.12); border-radius: 4px; min-height: 30px; }}
-QScrollBar::handle:vertical:hover {{ background: rgba(229,16,30,0.6); }}
+QScrollBar::handle:vertical {{ background: rgba(125,211,252,0.16); border-radius: 4px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: rgba(56,189,248,0.6); }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 1px 4px; }}
+QScrollBar::handle:horizontal {{ background: rgba(125,211,252,0.16); border-radius: 4px; min-width: 30px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QPushButton {{ background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09);
-              border-radius: 10px; padding: 8px 14px; font-weight: 700; }}
-QPushButton:hover {{ background: rgba(229,16,30,0.14); border-color: {ACCENT}; }}
-QPushButton:pressed {{ background: rgba(229,16,30,0.25); }}
-QPushButton:disabled {{ color: #5C5C64; background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.04); }}
-QPushButton#Primary {{ border: none; color: white; font-size: 15px; font-weight: 800;
-    padding: 13px 30px; border-radius: 13px;
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ACCENT}, stop:1 {ACCENT2}); }}
-QPushButton#Primary:hover {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #FF2433, stop:1 #FF6E77); }}
-QPushButton#Primary:disabled {{ background: #1E1E22; color: #66666E; }}
-QPushButton#Accent {{ background: rgba(229,16,30,0.18); border: 1px solid rgba(229,16,30,0.55); }}
-QPushButton#Accent:hover {{ background: rgba(229,16,30,0.3); }}
+QPushButton {{ background: rgba(125,211,252,0.06); border: 1px solid rgba(125,211,252,0.13);
+              border-radius: 11px; padding: 8px 14px; font-weight: 700; }}
+QPushButton:hover {{ background: rgba(56,189,248,0.16); border-color: {ACCENT}; }}
+QPushButton:pressed {{ background: rgba(56,189,248,0.28); }}
+QPushButton:disabled {{ color: #4D5E78; background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.04); }}
+QPushButton#Primary {{ border: none; color: {INK}; font-size: 15px; font-weight: 900;
+    padding: 13px 30px; border-radius: 14px;
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #E0F6FF, stop:0.45 {ACCENT}, stop:1 {ICE_DEEP}); }}
+QPushButton#Primary:hover {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #FFFFFF, stop:0.45 #6FD0FF, stop:1 #38BDF8); }}
+QPushButton#Primary:disabled {{ background: #111B2E; color: #58698A; }}
+QPushButton#Accent {{ background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.55); color: #DFF5FF; }}
+QPushButton#Accent:hover {{ background: rgba(56,189,248,0.30); }}
 QPushButton#Danger {{ background: rgba(251,113,133,0.12); border-color: rgba(251,113,133,0.45); color: {BAD}; }}
-QPushButton#Step {{ background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 13px; padding: 10px 22px; font-size: 14px; font-weight: 800; color: #8F8F98; }}
+QPushButton#Step {{ background: rgba(125,211,252,0.04); border: 1px solid rgba(125,211,252,0.10);
+    border-radius: 14px; padding: 10px 22px; font-size: 14px; font-weight: 800; color: #8496B0; }}
 QPushButton#Step:hover {{ color: #FFFFFF; border-color: {ACCENT}; }}
 QPushButton#Step:checked {{ color: #FFFFFF; border: 1px solid {ACCENT};
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #8E0A13, stop:1 {ACCENT}); }}
-QListWidget#Library::item {{ border-radius: 10px; padding: 4px; color: #D0D0D6; }}
-QListWidget#Library::item:selected {{ background: rgba(229,16,30,0.22); border: 1px solid {ACCENT}; }}
-QListWidget#Library::item:hover {{ background: rgba(255,255,255,0.05); }}
-QFrame#Bubble {{ background: #141417; border: 1px solid {ACCENT}; border-radius: 16px; }}
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #0B4F86, stop:1 #1683C9); }}
+QListWidget#Library::item {{ border-radius: 10px; padding: 4px; color: #CCD8E8; }}
+QListWidget#Library::item:selected {{ background: rgba(56,189,248,0.20); border: 1px solid {ACCENT}; }}
+QListWidget#Library::item:hover {{ background: rgba(125,211,252,0.06); }}
+QFrame#Bubble {{ background: #0D1626; border: 1px solid {ACCENT}; border-radius: 16px; }}
 QLabel#BubbleTitle {{ font-size: 16px; font-weight: 800; color: #FFFFFF; }}
-QLabel#BubbleBody {{ font-size: 13px; color: #D0D0D6; }}
-QFrame#Sidebar {{ background: rgba(14, 14, 17, 0.92); border: 1px solid rgba(255,255,255,0.06);
-                 border-radius: 20px; }}
-QToolButton#Nav {{ background: transparent; border: none; border-radius: 16px; color: #8F8F98;
+QLabel#BubbleBody {{ font-size: 13px; color: #CCD8E8; }}
+QFrame#Sidebar {{ border: 1px solid rgba(125,211,252,0.12); border-radius: 22px;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(14,30,56,0.95), stop:1 rgba(6,12,24,0.95)); }}
+QToolButton#Nav {{ background: transparent; border: 1px solid transparent; border-radius: 16px; color: #8496B0;
                    font-size: 12px; font-weight: 800; padding: 8px 4px; }}
-QToolButton#Nav:hover {{ background: rgba(255,255,255,0.05); color: #FFFFFF; }}
-QToolButton#Nav:checked {{ color: #FFFFFF; border: 1px solid rgba(229,16,30,0.9);
-    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(229,16,30,0.55), stop:1 rgba(120,8,16,0.45)); }}
+QToolButton#Nav:hover {{ background: rgba(125,211,252,0.07); color: #FFFFFF; }}
+QToolButton#Nav:checked {{ color: #FFFFFF; border: 1px solid rgba(125,211,252,0.55);
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(56,189,248,0.42), stop:1 rgba(11,58,102,0.55)); }}
 QLabel#PageTitle {{ font-size: 24px; font-weight: 900; color: #FFFFFF; }}
-QLabel#CardArrow {{ color: #8F8F98; font-size: 13px; }}
-QTableWidget {{ background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.07); border-radius: 10px;
-               gridline-color: rgba(255,255,255,0.05); }}
+QLabel#PageSub {{ font-size: 12px; color: #8496B0; }}
+QLabel#CardArrow {{ color: #8496B0; font-size: 13px; }}
+QTableWidget {{ background: rgba(0,0,0,0.25); border: 1px solid rgba(125,211,252,0.10); border-radius: 10px;
+               gridline-color: rgba(125,211,252,0.06); }}
 QTableWidget::item {{ padding: 6px; }}
-QTableWidget::item:selected {{ background: rgba(229,16,30,0.3); }}
-QHeaderView::section {{ background: rgba(255,255,255,0.04); color: #8F8F98; border: none; padding: 6px;
+QTableWidget::item:selected {{ background: rgba(56,189,248,0.28); }}
+QHeaderView {{ background: transparent; }}
+QTableCornerButton::section {{ background: transparent; border: none; }}
+QHeaderView::section {{ background: rgba(125,211,252,0.05); color: #8496B0; border: none; padding: 6px;
                        font-weight: 800; }}
-QPushButton#Chip {{ padding: 5px 11px; font-size: 12px; border-radius: 8px; }}
-QToolButton#Reset {{ background: transparent; border: none; color: {ACCENT2}; font-size: 15px;
+QPushButton#Chip {{ padding: 5px 11px; font-size: 12px; border-radius: 9px; }}
+QPushButton#Chip:checked {{ background: rgba(56,189,248,0.25); border-color: {ACCENT}; color: #FFFFFF; }}
+QToolButton#Reset {{ background: transparent; border: none; color: {ACCENT}; font-size: 15px;
     font-weight: 700; padding: 0 2px; min-width: 18px; }}
 QToolButton#Reset:hover {{ color: #FFFFFF; }}
-QToolButton#Reset:disabled {{ color: #3A3A42; }}
-QToolButton#CardReset {{ background: rgba(255,255,255,0.04); border: 1px solid #2A2A30; border-radius: 8px;
-    color: #B8B8C0; font-size: 11px; padding: 3px 8px; }}
-QToolButton#CardReset:hover {{ border-color: {ACCENT}; color: #FFFFFF; background: rgba(229,16,30,0.15); }}
+QToolButton#Reset:disabled {{ color: #22324B; }}
+QToolButton#CardReset {{ background: rgba(125,211,252,0.05); border: 1px solid #1C2B44; border-radius: 8px;
+    color: #B2C2D8; font-size: 11px; padding: 3px 8px; }}
+QToolButton#CardReset:hover {{ border-color: {ACCENT}; color: #FFFFFF; background: rgba(56,189,248,0.15); }}
+QToolButton#Emoji {{ background: rgba(125,211,252,0.04); border: 1px solid transparent; border-radius: 9px;
+    font-size: 18px; padding: 0; }}
+QToolButton#Emoji:hover {{ background: rgba(56,189,248,0.18); border-color: rgba(125,211,252,0.4); }}
 QPushButton#Seg {{ background: transparent; border: none; border-radius: 10px; padding: 8px 16px;
-                  color: #8F8F98; font-weight: 800; }}
+                  color: #8496B0; font-weight: 800; }}
 QPushButton#Seg:hover {{ color: #FFFFFF; }}
-QPushButton#Seg:checked {{ color: #FFFFFF; background: rgba(229,16,30,0.28); }}
-QComboBox, QLineEdit, QDoubleSpinBox {{ background: rgba(0,0,0,0.28); border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 9px; padding: 7px 10px; min-height: 20px; }}
-QComboBox:hover, QLineEdit:hover, QDoubleSpinBox:hover {{ border-color: {ACCENT}; }}
+QPushButton#Seg:checked {{ color: #FFFFFF; background: rgba(56,189,248,0.26); }}
+QComboBox, QLineEdit, QDoubleSpinBox, QPlainTextEdit {{ background: rgba(2,8,18,0.55); border: 1px solid rgba(125,211,252,0.12);
+    border-radius: 10px; padding: 7px 10px; min-height: 20px; selection-background-color: {ICE_DEEP}; }}
+QComboBox:hover, QLineEdit:hover, QDoubleSpinBox:hover, QLineEdit:focus, QPlainTextEdit:focus {{ border-color: {ACCENT}; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
-QComboBox QAbstractItemView {{ background: #131316; border: 1px solid #2A2A2E;
-    selection-background-color: {ACCENT}; outline: none; padding: 4px; }}
-QSlider::groove:horizontal {{ height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; }}
+QComboBox QAbstractItemView {{ background: #0C1524; border: 1px solid #1C2B44;
+    selection-background-color: {ICE_DEEP}; selection-color: #FFFFFF; outline: none; padding: 4px; }}
+QSlider::groove:horizontal {{ height: 6px; background: rgba(125,211,252,0.10); border-radius: 3px; }}
 QSlider::sub-page:horizontal {{ border-radius: 3px;
-    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ACCENT}, stop:1 {ACCENT2}); }}
-QSlider::add-page:horizontal {{ background: rgba(255,255,255,0.08); border-radius: 3px; }}
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ICE_DEEP}, stop:1 {ACCENT2}); }}
+QSlider::add-page:horizontal {{ background: rgba(125,211,252,0.10); border-radius: 3px; }}
 QSlider::handle:horizontal {{ background: #FFFFFF; width: 16px; height: 16px; margin: -6px 0;
     border-radius: 8px; border: 3px solid {ACCENT}; }}
 QSlider::handle:horizontal:hover {{ border-color: {ACCENT2}; }}
+QProgressBar {{ background: rgba(125,211,252,0.08); border: none; border-radius: 6px; height: 10px; text-align: center;
+    color: transparent; }}
+QProgressBar::chunk {{ border-radius: 6px; background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ICE_DEEP}, stop:1 {ACCENT2}); }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
-QToolTip {{ background: #161619; color: #ECECEE; border: 1px solid #5A0C12; padding: 7px; border-radius: 6px; }}
+QToolTip {{ background: #0D1626; color: #E8F0FA; border: 1px solid #0B3A66; padding: 7px; border-radius: 6px; }}
 QSplitter::handle {{ background: transparent; }}
+QCheckBox {{ spacing: 8px; }}
+QListView::indicator {{ width: 18px; height: 18px; border-radius: 6px; border: 2px solid rgba(125,211,252,0.45);
+    background: rgba(2,8,18,0.6); }}
+QListView::indicator:checked {{ background: {ACCENT}; border-color: {ACCENT2}; }}
 """
 
 
@@ -280,6 +301,8 @@ def emoji_icon(ch: str, size: int = 26) -> QIcon:
 FONT_DIR = E.base_dir() / "fonts"
 STICKER_DIR = E.base_dir() / "stickers"
 BUNDLED_FONTS: list = []
+LATIN_FONTS: list = []     # display fonts without Arabic glyphs (English titles)
+UI_FONT = "Readex Pro"
 SYSTEM_AR_FONTS: list = []
 
 
@@ -291,7 +314,16 @@ def load_fonts():
             for fam in QFontDatabase.applicationFontFamilies(fid):
                 if fam not in fams:
                     fams.append(fam)
-    BUNDLED_FONTS[:] = fams
+    latin = []
+    for fam in fams:
+        try:
+            ws = QFontDatabase.writingSystems(fam)
+        except Exception:  # noqa
+            ws = []
+        if ws and QFontDatabase.WritingSystem.Arabic not in ws:
+            latin.append(fam)
+    LATIN_FONTS[:] = latin
+    BUNDLED_FONTS[:] = [f for f in fams if f not in latin] + latin
     try:
         sysar = QFontDatabase.families(QFontDatabase.WritingSystem.Arabic)
     except Exception:  # noqa
@@ -299,9 +331,18 @@ def load_fonts():
     SYSTEM_AR_FONTS[:] = [f for f in sysar if f not in fams and not f.startswith("@")]
 
 
+EMOJI_SETS = [
+    ("🎮", "قيمنق", "🎮 🕹️ 🎯 🔫 💣 🧨 🪖 🛡️ ⚔️ 🗡️ 🏹 🚁 ✈️ 🚀 🛸 💀 ☠️ 👾 🤖 🧟 👑 🏆 🥇 🎖️ 🏅 📦 💰 💎 🔋 ⚡"),
+    ("🔥", "حماس", "🔥 💥 ⚡ 🚨 ‼️ ❗ ⁉️ 💯 🆙 🔝 🆕 🎉 🎊 ✨ 🌟 ⭐ 💫 ☄️ 🌪️ 🌊 🧊 ❄️ 🌋 🎇 🎆 📈 🏁 🥶 🥵 😤"),
+    ("😂", "وجوه", "😂 🤣 😭 😱 😳 🤯 😈 👿 😎 🥸 🤡 🫡 🫠 🤫 🤐 🙄 😏 😬 🤬 😡 🥲 😅 🤔 🧐 😴 💤 👀 🫣 🤝 👏"),
+    ("✌️", "أيدي", "👊 ✊ 🤜 🤛 ✌️ 🤞 🤟 🤘 👌 🤌 👍 👎 🙏 💪 🫵 👆 👇 👈 👉 ☝️ 🖐️ ✋ 👋 🫶 🙌 👐 🤲 ✍️ 💅 🦾"),
+    ("❤️", "قلوب", "❤️ 🩵 💙 🖤 🤍 💜 💚 💛 🧡 ❤️‍🔥 💔 💕 💞 💓 💗 💖 💘 💝 ♥️ 💌 🫀 😍 🥰 😘 🤩 😇 🌹 🌸 🦋 🕊️"),
+    ("➡️", "رموز", "➡️ ⬅️ ⬆️ ⬇️ ↗️ ↘️ 🔄 🔁 ▶️ ⏸️ ⏩ ⏪ 🔴 🟢 🔵 ⚪ ⚫ ✅ ❌ ⭕ ❓ ⚠️ 🚫 🔞 📍 🎵 🎶 🔊 📢 🎬"),
+]
+
 TEXT_PRESETS = {
     "plain": dict(text="نص جديد", font="Cairo", size=72, bold=True, y=0.5),
-    "handle": dict(text="@iivibory", font="Cairo", size=56, bold=True, y=0.11, shadow=True),
+    "handle": dict(text="@username", font="Cairo", size=56, bold=True, y=0.11, shadow=True),
     "title": dict(text="لقطة أسطورية 🔥", font="Lalezar", size=110, bold=False, outline=True,
                   outline_w=8, y=0.13),
     "caption": dict(text="اكتب الكابشن هنا", font="Tajawal", size=54, bold=True, box=True,
@@ -309,12 +350,21 @@ TEXT_PRESETS = {
 }
 
 
+def fill_font_combo(cb: QComboBox):
+    """Arabic fonts first (sample in Arabic), then English display fonts (sample in Latin)."""
+    cb.clear()
+    for fam in BUNDLED_FONTS + SYSTEM_AR_FONTS:
+        en = fam in LATIN_FONTS
+        cb.addItem(f"{'NOVA 2026' if en else 'أبجد هوز'}  —  {fam}{'   (EN)' if en else ''}", fam)
+        cb.setItemData(cb.count() - 1, QFont(fam, 13), Qt.FontRole)
+
+
 def new_text_layer(kind="plain"):
     L = dict(type="text", text="", font="Cairo", size=72, bold=True, color="#FFFFFF",
              outline=False, outline_color="#000000", outline_w=6, shadow=True,
-             box=False, box_color="#E5101E", box_opacity=0.85, icon="", icon_side="right",
+             box=False, box_color="#38BDF8", box_opacity=0.85, icon="", icon_side="right",
              x=0.5, y=0.5, start=0.0, end=0.0, image="", opacity=1.0,
-             glow=False, glow_color="#E5101E", glow_size=18, gradient=False, color2="#E5101E",
+             glow=False, glow_color="#38BDF8", glow_size=18, gradient=False, color2="#38BDF8",
              anim_in="fade", anim_out="none", anim_dur=0.4)
     L.update(TEXT_PRESETS.get(kind, {}))
     return L
@@ -400,7 +450,7 @@ def render_layer(L: dict, W: int, H: int) -> QImage:
         p.drawImage(QRectF(0, 0, W, H), small)
     if L.get("glow"):
         gs = max(2.0, float(L.get("glow_size", 18)) * k)
-        gl = silhouette([(0, 0)], L.get("glow_color", "#E5101E"))
+        gl = silhouette([(0, 0)], L.get("glow_color", "#38BDF8"))
         f_ = max(2, int(gs / 2))
         small = gl.scaled(max(1, W // f_), max(1, H // f_), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         for _ in range(2):
@@ -415,7 +465,7 @@ def render_layer(L: dict, W: int, H: int) -> QImage:
         p.drawImage(0, 0, silhouette(offs, L.get("outline_color", "#000000")))
     if L.get("gradient"):
         g = QLinearGradient(0, top, 0, top + th)
-        c1, c2 = QColor(L.get("color", "#FFFFFF")), QColor(L.get("color2", "#E5101E"))
+        c1, c2 = QColor(L.get("color", "#FFFFFF")), QColor(L.get("color2", "#38BDF8"))
         g.setColorAt(0.0, c1)
         g.setColorAt(0.42, c1.lighter(125))
         g.setColorAt(0.5, QColor(255, 255, 255))      # the shine line
@@ -472,9 +522,9 @@ def import_sticker(src: str) -> str:
 # Auto-caption drawing (Qt: perfect Arabic order + shaping, emoji in colour)
 # --------------------------------------------------------------------------
 AR_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
-CAP_DEFAULT = dict(font="Cairo", size=84, bold=True, color="#FFFFFF", hl="#E5101E", mode="word",
+CAP_DEFAULT = dict(font="Cairo", size=84, bold=True, color="#FFFFFF", hl="#38BDF8", mode="word",
                    anim="pop", stroke=True, stroke_w=7, stroke_color="#000000", glow=False,
-                   glow_color="#E5101E", box=False, box_color="#000000", y=0.74, words=4, upper=False,
+                   glow_color="#38BDF8", box=False, box_color="#000000", y=0.74, words=4, upper=False,
                    lang="ar", quality="fast", track=-1)
 
 
@@ -561,11 +611,11 @@ def render_caption(words, active, st, W, BH, k, scale=1.0, alpha=1.0) -> QImage:
         p.drawRoundedRect(r.adjusted(-px * 0.35, -px * 0.12, px * 0.35, px * 0.12), px * 0.3, px * 0.3)
     if mode == "box":
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(st.get("hl", "#E5101E")))
+        p.setBrush(QColor(st.get("hl", "#38BDF8")))
         for r in word_rects(active):
             p.drawRoundedRect(r.adjusted(-px * 0.14, px * 0.02, px * 0.14, -px * 0.02), px * 0.2, px * 0.2)
     if st.get("glow"):
-        g = sil([(0, 0)], st.get("glow_color", "#E5101E"))
+        g = sil([(0, 0)], st.get("glow_color", "#38BDF8"))
         f_ = max(2, int(px / 10))
         small = g.scaled(max(1, W // f_), max(1, BH // f_), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         p.drawImage(QRectF(0, 0, W, BH), small)
@@ -586,7 +636,7 @@ def render_caption(words, active, st, W, BH, k, scale=1.0, alpha=1.0) -> QImage:
         for r in word_rects(active):
             path.addRect(r.adjusted(-2, -2, 2, 2))
         p.setClipPath(path)
-        p.setPen(QColor(st.get("hl", "#E5101E")))
+        p.setPen(QColor(st.get("hl", "#38BDF8")))
         lay.draw(p, pos)
         p.restore()
     p.end()
@@ -841,15 +891,31 @@ class TourOverlay(QWidget):
 
 
 class Backdrop(QWidget):
-    """Window background with soft colour glows."""
+    """Night-sky window background: navy gradient, ice glows and a faint star field."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        import random
+        rnd = random.Random(7)
+        self.stars = [(rnd.random(), rnd.random(), rnd.choice((0.8, 1.0, 1.3, 1.8)), rnd.randint(25, 110))
+                      for _ in range(150)]
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#08080A"))
+        p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        for (cx, cy, r, col, a) in ((0.12 * w, -0.1 * h, 0.55 * w, ACCENT, 46),
-                                    (0.95 * w, 1.05 * h, 0.5 * w, ACCENT, 30),
-                                    (0.55 * w, 0.45 * h, 0.35 * w, DARKRED, 40)):
+        bg = QLinearGradient(0, 0, 0, h)
+        bg.setColorAt(0, QColor("#071226"))
+        bg.setColorAt(1, QColor("#03070F"))
+        p.fillRect(self.rect(), QBrush(bg))
+        p.setPen(Qt.NoPen)
+        for (x, y, r, a) in self.stars:
+            c = QColor(200, 235, 255, a)
+            p.setBrush(c)
+            p.drawEllipse(QPointF(x * w, y * h), r, r)
+        for (cx, cy, r, col, a) in ((0.12 * w, -0.1 * h, 0.55 * w, ACCENT, 52),
+                                    (0.95 * w, 1.05 * h, 0.5 * w, ICE_DEEP, 40),
+                                    (0.55 * w, 0.45 * h, 0.40 * w, NAVY, 70)):
             g = QRadialGradient(QPointF(cx, cy), r)
             c = QColor(col)
             c.setAlpha(a)
@@ -875,7 +941,7 @@ class GradientTitle(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         g = QLinearGradient(0, 0, self.width(), 0)
         g.setColorAt(0, QColor("#FFFFFF"))
-        g.setColorAt(0.55, QColor("#FF6E77"))
+        g.setColorAt(0.55, QColor("#BDEBFF"))
         g.setColorAt(1, QColor(ACCENT))
         path = QPainterPath()
         fm = QFontMetrics(self.f)
@@ -942,7 +1008,7 @@ class Toggle(QAbstractButton):
         kx = x + 3 + (tw - th) * (self._t if not rtl else 1 - self._t)
         p.setBrush(QColor("white"))
         p.drawEllipse(QRectF(kx, y + 3, th - 6, th - 6))
-        p.setPen(QColor("#ECECEE") if self.isEnabled() else QColor("#5C5C64"))
+        p.setPen(QColor("#E8F0FA") if self.isEnabled() else QColor("#4D5E78"))
         tr = QRectF(0, 0, self.width() - tw - 12, self.height()) if rtl else \
             QRectF(tw + 12, 0, self.width() - tw - 12, self.height())
         p.drawText(tr, (Qt.AlignRight if rtl else Qt.AlignLeft) | Qt.AlignVCenter, self.text())
@@ -1126,7 +1192,7 @@ class CompareView(QWidget):
         f.setPointSize(11)
         f.setBold(False)
         p.setFont(f)
-        p.setPen(QColor("#8F8F98"))
+        p.setPen(QColor("#8496B0"))
         p.drawText(QRectF(r.left(), c.y() + 26, r.width(), 24), Qt.AlignCenter, self.sub)
 
     def _tag(self, p, pt, text, bg, right=False, center=False):
@@ -1440,7 +1506,7 @@ class SegDelegate(QStyledItemDelegate):
         r = QRectF(option.rect).adjusted(4, 4, -4, -4)
         sel = option.state & QStyle.State_Selected
         p.setPen(QPen(QColor(ACCENT) if sel else QColor(255, 255, 255, 18), 1.5))
-        p.setBrush(QColor(229, 16, 30, 40) if sel else QColor(255, 255, 255, 8))
+        p.setBrush(QColor(56, 189, 248, 40) if sel else QColor(255, 255, 255, 8))
         p.drawRoundedRect(r, 10, 10)
         th = QRectF(r.left() + 6, r.top() + 6, r.width() - 12, r.height() - 40)
         path = QPainterPath()
@@ -1491,10 +1557,10 @@ class SegDelegate(QStyledItemDelegate):
             p.drawText(ir, Qt.AlignCenter, icons)
         f.setBold(False)
         p.setFont(f)
-        p.setPen(QColor("#D0D0D6"))
+        p.setPen(QColor("#CCD8E8"))
         name = QFontMetrics(f).elidedText(Path(d["path"]).stem, Qt.ElideMiddle, int(r.width() - 12))
         p.drawText(QRectF(r.left() + 6, th.bottom() + 3, r.width() - 12, 16), Qt.AlignCenter, name)
-        p.setPen(QColor("#8F8F98"))
+        p.setPen(QColor("#8496B0"))
         p.setLayoutDirection(Qt.LeftToRight)
         p.drawText(QRectF(r.left() + 6, th.bottom() + 17, r.width() - 12, 14), Qt.AlignCenter,
                    f"{fmt_time(d['start'])} → {fmt_time(d['end'])}")
@@ -1523,8 +1589,8 @@ class ClipDelegate(QStyledItemDelegate):
         p.setPen(QPen(QColor(ACCENT) if sel else QColor(255, 255, 255, 22 if hov else 12), 1.4))
         if sel:
             g = QLinearGradient(r.topLeft(), r.topRight())
-            g.setColorAt(0, QColor(229, 16, 30, 38))
-            g.setColorAt(1, QColor(255, 79, 90, 22))
+            g.setColorAt(0, QColor(56, 189, 248, 38))
+            g.setColorAt(1, QColor(125, 211, 252, 22))
             p.setBrush(QBrush(g))
         else:
             p.setBrush(QColor(255, 255, 255, 10 if hov else 6))
@@ -1563,7 +1629,7 @@ class ClipDelegate(QStyledItemDelegate):
         f.setBold(False)
         f.setPointSize(9)
         p.setFont(f)
-        p.setPen(QColor("#8F8F98"))
+        p.setPen(QColor("#8496B0"))
         meta = f"{info.width}x{info.height} • {info.fps:.0f}fps • {int(info.duration // 60)}:{int(info.duration % 60):02d}"
         if d["ts"] or d["te"]:
             meta += "  ✂"
@@ -1572,7 +1638,7 @@ class ClipDelegate(QStyledItemDelegate):
         # status
         st = d.get("status", "")
         chip = {"ok": ("تم ✓", GOOD), "err": ("خطأ", BAD), "run": (pct(d.get("prog", 0)), ACCENT2),
-                "wait": ("بالدور", "#8F8F98")}.get(st)
+                "wait": ("بالدور", "#8496B0")}.get(st)
         if chip:
             text, col = chip
             f.setBold(True)
@@ -1788,7 +1854,7 @@ class UpdateWorker(QThread):
 
     def run(self):
         try:
-            req = urllib.request.Request(self.url, headers={"User-Agent": "VIBORY-Studio"})
+            req = urllib.request.Request(self.url, headers={"User-Agent": "NOVA-Studio"})
             with urllib.request.urlopen(req, timeout=30) as r, open(self.dst, "wb") as f:
                 total = int(r.headers.get("Content-Length") or 0)
                 got = 0
@@ -1825,6 +1891,117 @@ class MontageWorker(ExportWorker):
         else:
             self.item_done.emit(-1, ok, dst if ok else err)
         self.finished_all.emit(int(ok), 1)
+
+
+class DownloadWorker(QThread):
+    """Downloads links one by one with yt-dlp, then (optionally) upscales / smooths them."""
+    progress = Signal(int, float, str)       # row, 0..1, text
+    item_done = Signal(int, bool, str)       # row, ok, path | error
+    finished_all = Signal()
+
+    def __init__(self, ytcmd, jobs, out_dir, quality, cookies, enh_h, enh_fps, use_gpu):
+        super().__init__()
+        self.ytcmd, self.jobs, self.out_dir = ytcmd, jobs, out_dir
+        self.quality, self.cookies = quality, cookies
+        self.enh_h, self.enh_fps, self.use_gpu = enh_h, enh_fps, use_gpu
+        self._cancel = False
+        self._proc = None
+
+    def cancel(self):
+        self._cancel = True
+        try:
+            if self._proc:
+                self._proc.kill()
+        except Exception:  # noqa
+            pass
+
+    def _download(self, row, url):
+        cmd = DL.download_cmd(self.ytcmd, url, self.out_dir, self.quality, self.cookies)
+        self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      creationflags=E.NO_WINDOW)
+        path, tail = "", []
+        for raw in self._proc.stdout:
+            line = raw.decode("utf-8", "replace")
+            r = DL.parse_line(line)
+            if r and r[0] == "progress":
+                frac = r[1] * (0.6 if self._wants_enh() else 1.0)
+                self.progress.emit(row, frac, f"⬇️ {int(r[1] * 100)}%  •  {r[2]}  •  متبقي {r[3]}")
+            elif r and r[0] == "file":
+                path = r[1]
+            elif line.strip():
+                tail.append(line.strip())
+                tail = tail[-12:]
+        rc = self._proc.wait()
+        if rc != 0 or not path or not os.path.exists(path):
+            return "", DL.friendly_error("\n".join(tail))
+        return path, ""
+
+    def _wants_enh(self):
+        return bool(self.enh_h or self.enh_fps)
+
+    def _enhance(self, row, path):
+        info = E.probe(path)
+        tag = []
+        if self.enh_h and info.height and self.enh_h > info.height:
+            tag.append({1440: "2K", 2160: "4K"}.get(self.enh_h, f"{self.enh_h}p"))
+        if self.enh_fps and info.fps and self.enh_fps > info.fps + 1:
+            tag.append(f"{self.enh_fps}fps")
+        if not tag:
+            return path
+        dst = str(Path(path).with_name(Path(path).stem + "_NOVA_" + "_".join(tag) + ".mp4"))
+        for gpu in ([True, False] if self.use_gpu else [False]):
+            cmd, length = DL.enhance_command(path, dst, info, self.enh_h, self.enh_fps, gpu)
+            self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                          creationflags=E.NO_WINDOW)
+            for raw in self._proc.stdout:
+                line = raw.decode("utf-8", "replace").strip()
+                if line.startswith(("out_time_us=", "out_time_ms=")):
+                    try:
+                        frac = min(1.0, int(line.split("=", 1)[1]) / 1e6 / max(0.1, length))
+                    except ValueError:
+                        continue
+                    self.progress.emit(row, 0.6 + 0.4 * frac, f"✨ أحسّن الجودة ({' • '.join(tag)})… {int(frac * 100)}%")
+            if self._proc.wait() == 0 and os.path.exists(dst):
+                return dst
+            if self._cancel:
+                break
+        return path
+
+    def run(self):
+        for row, url in self.jobs:
+            if self._cancel:
+                break
+            self.progress.emit(row, 0.0, "⏳ أبدأ…")
+            try:
+                path, err = self._download(row, url)
+                if path and self._wants_enh() and not self._cancel:
+                    path = self._enhance(row, path)
+            except Exception as ex:  # noqa
+                path, err = "", str(ex)
+            if self._cancel:
+                self.item_done.emit(row, False, "أُلغي")
+                break
+            self.item_done.emit(row, bool(path), path or err)
+        self.finished_all.emit()
+
+
+class ThumbWorker(QThread):
+    got = Signal(int, bytes)
+
+    def __init__(self, items):
+        super().__init__()
+        self.items = items
+
+    def run(self):
+        for row, url in self.items:
+            if not url:
+                continue
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    self.got.emit(row, r.read(4 << 20))
+            except Exception:  # noqa
+                pass
 
 
 class MainWindow(QMainWindow):
@@ -1900,8 +2077,13 @@ class MainWindow(QMainWindow):
         self.right_stack.addWidget(self.export_panel)
         split.addWidget(self.right_stack)
         split.setStretchFactor(1, 1)
-        split.setSizes([320, 820, 420])
-        main_col.addWidget(split, 1)
+        self.right_stack.setMinimumWidth(420)
+        split.setSizes([310, 790, 450])
+        self.main_stack = QStackedWidget()
+        self.main_stack.addWidget(split)
+        self.main_stack.addWidget(self._download_page())
+        self.main_stack.addWidget(self._publish_page())
+        main_col.addWidget(self.main_stack, 1)
         outer.addWidget(self._bottom_bar())
 
         self.preview_timer = QTimer(self, singleShot=True, interval=120)
@@ -1926,6 +2108,747 @@ class MainWindow(QMainWindow):
         else:
             QTimer.singleShot(900, self._offer_restore)
 
+    # =====================================================================
+    # ⬇️ Download page (TikTok / Instagram / YouTube Shorts)
+    # =====================================================================
+    def _dl_default_dir(self):
+        base = QStandardPaths.writableLocation(QStandardPaths.MoviesLocation) or str(Path.home())
+        return str(Path(base) / "NOVA Downloads")
+
+    def _download_page(self):
+        page = QWidget()
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
+
+        main = QFrame(objectName="Panel")
+        ml = QVBoxLayout(main)
+        ml.setContentsMargins(22, 20, 22, 18)
+        ml.setSpacing(12)
+        hero = QLabel("جيب مقاطعك من تيك توك وإنستقرام بأعلى جودة", objectName="PageTitle")
+        hero.setStyleSheet("font-size:21px;")
+        hero.setWordWrap(True)
+        ml.addWidget(hero)
+        sub = QLabel("انسخ رابط المقطع (أو رابط حسابك) من التطبيق أو المتصفح — البرنامج يلقطه لحاله من الحافظة.",
+                     objectName="Muted")
+        sub.setWordWrap(True)
+        ml.addWidget(sub)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.dl_url = QLineEdit()
+        self.dl_url.setPlaceholderText("https://www.tiktok.com/@…/video/…   أو   https://www.instagram.com/reel/…")
+        self.dl_url.setLayoutDirection(Qt.LeftToRight)
+        self.dl_url.setStyleSheet("font-size:15px;padding:12px 14px;border-radius:13px;")
+        self.dl_url.returnPressed.connect(self._dl_probe)
+        row.addWidget(self.dl_url, 1)
+        paste = QPushButton("📋 لصق")
+        paste.clicked.connect(self._dl_paste)
+        row.addWidget(paste)
+        self.dl_probe_btn = QPushButton("🔍  جلب", objectName="Primary")
+        self.dl_probe_btn.setStyleSheet("padding:11px 26px;font-size:14px;")
+        self.dl_probe_btn.clicked.connect(self._dl_probe)
+        row.addWidget(self.dl_probe_btn)
+        ml.addLayout(row)
+        chips = QHBoxLayout()
+        chips.setSpacing(8)
+        for t, u in (("🎵 افتح تيك توك", "https://www.tiktok.com/"),
+                     ("📸 افتح إنستقرام", "https://www.instagram.com/"),
+                     ("▶️ يوتيوب شورتس", "https://www.youtube.com/shorts")):
+            b = QPushButton(t, objectName="Chip")
+            b.setToolTip("يفتح في المتصفح — اختر المقطع وانسخ رابطه، والبرنامج يلقطه")
+            b.clicked.connect(lambda _=False, u=u: webbrowser.open(u))
+            chips.addWidget(b)
+        chips.addStretch(1)
+        self.dl_auto = Toggle("التقط الروابط من الحافظة تلقائيًا")
+        self.dl_auto.set_now(True)
+        chips.addWidget(self.dl_auto)
+        ml.addLayout(chips)
+
+        bar = QHBoxLayout()
+        self.dl_count = QLabel("ما فيه مقاطع للحين", objectName="Muted")
+        bar.addWidget(self.dl_count, 1)
+        for t, fn in (("تحديد الكل", lambda: self._dl_check_all(True)),
+                      ("إلغاء التحديد", lambda: self._dl_check_all(False))):
+            b = QPushButton(t, objectName="Chip")
+            b.clicked.connect(fn)
+            bar.addWidget(b)
+        ml.addLayout(bar)
+        self.dl_list = QListWidget()
+        self.dl_list.setIconSize(QSize(64, 112))
+        self.dl_list.setSpacing(4)
+        self.dl_list.setStyleSheet(
+            "QListWidget{background:rgba(2,8,18,0.35);border:1px solid rgba(125,211,252,0.08);border-radius:14px;"
+            "padding:6px;}QListWidget::item{padding:8px;border-radius:12px;margin:2px;color:#E8F0FA;}"
+            "QListWidget::item:hover{background:rgba(125,211,252,0.06);}"
+            "QListWidget::item:selected{background:rgba(56,189,248,0.16);}")
+        self.dl_list.itemChanged.connect(lambda *_: self._dl_update_count())
+        self.dl_list.itemDoubleClicked.connect(self._dl_open_item)
+        ml.addWidget(self.dl_list, 1)
+        self.dl_empty = QLabel("✨  الصق رابط فوق واضغط «جلب»\n\n"
+                               "ينفع رابط مقطع واحد، أو رابط حساب كامل (تختار منه المقاطع اللي تبيها)",
+                               objectName="Muted")
+        self.dl_empty.setAlignment(Qt.AlignCenter)
+        self.dl_empty.setStyleSheet("font-size:14px;")
+        ml.addWidget(self.dl_empty)
+        act = QHBoxLayout()
+        self.dl_cancel_btn = QPushButton("إيقاف", objectName="Danger")
+        self.dl_cancel_btn.hide()
+        self.dl_cancel_btn.clicked.connect(self._dl_cancel)
+        act.addWidget(self.dl_cancel_btn)
+        od = QPushButton("📂 فتح مجلد التحميلات")
+        od.clicked.connect(lambda: self._reveal(self.dl_dir.text() or self._dl_default_dir()))
+        act.addWidget(od)
+        act.addStretch(1)
+        self.dl_go = QPushButton("⬇️  حمّل المحدد", objectName="Primary")
+        self.dl_go.setEnabled(False)
+        self.dl_go.clicked.connect(self._dl_start)
+        glow(self.dl_go, ACCENT, 30, 140)
+        act.addWidget(self.dl_go)
+        ml.addLayout(act)
+        outer.addWidget(main, 1)
+
+        side = QFrame(objectName="Panel")
+        side.setFixedWidth(380)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(14, 16, 14, 14)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, 0, 4, 0)
+        lay.setSpacing(12)
+        sc.setWidget(inner)
+        sl.addWidget(sc)
+
+        f, c = card("🎞️", "الجودة", "يحمّل أعلى جودة ترفعها المنصة — بدون علامة مائية لما تتوفر")
+        self.dl_quality = QComboBox()
+        for t, v in (("أعلى جودة متوفرة (ننصح فيها)", "best"), ("لين 4K", "2160"), ("لين 2K", "1440"),
+                     ("لين 1080p", "1080"), ("720p — حجم صغير", "720")):
+            self.dl_quality.addItem(t, v)
+        c.addWidget(self.dl_quality)
+        lay.addWidget(f)
+
+        f, c = card("✨", "تحسين بعد التحميل", "يكبّر الدقة ويزيد الفريمات للمقطع اللي نزل")
+        c.addWidget(QLabel("الدقة"))
+        self.dl_enh_h = QComboBox()
+        for t, v in (("مثل ما هو", 0), ("2K (1440p)", 1440), ("4K (2160p)", 2160)):
+            self.dl_enh_h.addItem(t, v)
+        c.addWidget(self.dl_enh_h)
+        c.addWidget(QLabel("الفريمات (السلاسة)"))
+        self.dl_enh_fps = QComboBox()
+        for t, v in (("مثل ما هي", 0), ("60 فريم", 60), ("120 فريم", 120)):
+            self.dl_enh_fps.addItem(t, v)
+        c.addWidget(self.dl_enh_fps)
+        h = QLabel("💡 تيك توك وإنستقرام يضغطون المقاطع (غالبًا 1080p و30 فريم). التحسين يكبّر ويحدّد "
+                   "ويولّد فريمات بين الفريمات عشان تطلع أنعم — بس ما يقدر يرجع تفاصيل ما كانت موجودة.\n"
+                   "120 فريم و4K ياخذون وقت طويل.", objectName="Hint")
+        h.setWordWrap(True)
+        c.addWidget(h)
+        lay.addWidget(f)
+
+        f, c = card("🔐", "الحساب (للمقاطع اللي تبي تسجيل دخول)", "إنستقرام غالبًا يحتاجه")
+        self.dl_cookies = QComboBox()
+        for t, v in (("بدون", ""), ("Firefox", "firefox"), ("Chrome", "chrome"), ("Edge", "edge"),
+                     ("Brave", "brave"), ("Opera", "opera"), ("ملف cookies.txt…", "__file__")):
+            self.dl_cookies.addItem(t, v)
+        self.dl_cookies.activated.connect(self._dl_cookie_pick)
+        c.addWidget(self.dl_cookies)
+        h = QLabel("اختر المتصفح اللي مسجل فيه دخول لحسابك. البرنامج يستخدمه بس عشان يوصل لمقاطعك "
+                   "— ما يحفظ ولا يرسل شي. لو Chrome ما زبط، سكّره أو جرّب Firefox.", objectName="Muted")
+        h.setWordWrap(True)
+        c.addWidget(h)
+        lay.addWidget(f)
+
+        f, c = card("💾", "الحفظ")
+        r2 = QHBoxLayout()
+        self.dl_dir = QLineEdit(readOnly=True)
+        self.dl_dir.setText(self._dl_default_dir())
+        r2.addWidget(self.dl_dir, 1)
+        b = QPushButton("…", objectName="Chip")
+        b.clicked.connect(self._dl_choose_dir)
+        r2.addWidget(b)
+        c.addLayout(r2)
+        self.dl_add = Toggle("أضف المقاطع للبرنامج بعد ما تنزل")
+        self.dl_add.set_now(True)
+        c.addWidget(self.dl_add)
+        lay.addWidget(f)
+
+        f, c = card("⚙️", "محرك التحميل", "yt-dlp — يتحدث عشان يلحق تغييرات المنصات")
+        self.dl_engine_lbl = QLabel("", objectName="Muted")
+        self.dl_engine_lbl.setWordWrap(True)
+        c.addWidget(self.dl_engine_lbl)
+        self.dl_engine_btn = QPushButton("⬆️ حدّث محرك التحميل", objectName="Chip")
+        self.dl_engine_btn.clicked.connect(self._dl_update_engine)
+        c.addWidget(self.dl_engine_btn)
+        lay.addWidget(f)
+        note = QLabel("حمّل مقاطعك أنت أو مقاطع عندك إذن تستخدمها.", objectName="Muted")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        outer.addWidget(side)
+
+        self.dl_worker = None
+        self.dl_items: list = []
+        self._dl_refresh_engine()
+        self._dl_update_count()
+        QApplication.clipboard().dataChanged.connect(self._dl_clipboard)
+        return page
+
+    def _reveal(self, path):
+        path = str(path)
+        if os.name == "nt" and os.path.isfile(path):
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+            return
+        folder = path if os.path.isdir(path) else str(Path(path).parent)
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def _dl_refresh_engine(self):
+        cmd = DL.base_cmd(data_dir())
+        if cmd:
+            self.dl_engine_lbl.setText("✓ جاهز")
+            self.dl_engine_btn.setText("⬆️ حدّث محرك التحميل")
+        else:
+            self.dl_engine_lbl.setText("ينزل لحاله أول مرة تحمّل (حوالي 18 ميقا)")
+            self.dl_engine_btn.setText("⬇️ نزّل محرك التحميل الحين")
+
+    def _dl_engine(self, then):
+        """Make sure yt-dlp is there, then call then(cmd)."""
+        cmd = DL.base_cmd(data_dir())
+        if cmd:
+            then(cmd)
+            return
+        self.status.setText("أنزّل محرك التحميل (مرة وحدة بس)…")
+        self.dl_engine_btn.setEnabled(False)
+        w = FuncWorker(lambda: DL.install(data_dir()))
+
+        def done(res):
+            self.dl_engine_btn.setEnabled(True)
+            self._dl_refresh_engine()
+            if isinstance(res, Exception):
+                QMessageBox.warning(self, APP_NAME, f"ما قدرت أنزّل محرك التحميل:\n{res}")
+                return
+            then(res)
+        w.result.connect(done)
+        self._workers.append(w)
+        w.start()
+
+    def _dl_update_engine(self):
+        def go(cmd):
+            self.dl_engine_lbl.setText("أحدّث…")
+            w = FuncWorker(lambda: DL.self_update(cmd) or "✓ محدّث")
+            w.result.connect(lambda r: self.dl_engine_lbl.setText(
+                "✓ " + str(r)[-120:] if not isinstance(r, Exception) else f"ما زبط: {r}"))
+            self._workers.append(w)
+            w.start()
+        self._dl_engine(go)
+
+    def _dl_choose_dir(self):
+        d = QFileDialog.getExistingDirectory(self, "مجلد التحميلات", self.dl_dir.text())
+        if d:
+            self.dl_dir.setText(d)
+
+    def _dl_cookie_pick(self, i):
+        if self.dl_cookies.itemData(i) == "__file__":
+            f, _ = QFileDialog.getOpenFileName(self, "ملف الكوكيز", "", "cookies (*.txt)")
+            if f:
+                self.dl_cookies.setItemData(i, f)
+                self.dl_cookies.setItemText(i, "📄 " + Path(f).name)
+            else:
+                self.dl_cookies.setCurrentIndex(0)
+
+    def _dl_cookie_value(self):
+        v = self.dl_cookies.currentData() or ""
+        return "" if v == "__file__" else v
+
+    def _dl_paste(self):
+        t = QApplication.clipboard().text()
+        self.dl_url.setText(DL.find_link(t) or t.strip())
+        if self.dl_url.text():
+            self._dl_probe()
+
+    def _dl_clipboard(self):
+        if not getattr(self, "dl_auto", None) or not self.dl_auto.isChecked():
+            return
+        link = DL.find_link(QApplication.clipboard().text())
+        if not link or link == getattr(self, "_dl_last_clip", ""):
+            return
+        self._dl_last_clip = link
+        self.dl_url.setText(link)
+        site = {"tiktok": "تيك توك", "instagram": "إنستقرام", "youtube": "يوتيوب"}.get(DL.site_of(link), "")
+        self.status.setText(f"📋 لقيت رابط {site} في الحافظة — روح «⬇️ التحميل» واضغط جلب")
+        if self.page == 5:
+            self._dl_probe()
+
+    def _dl_probe(self):
+        url = DL.find_link(self.dl_url.text()) or self.dl_url.text().strip()
+        if not url.startswith("http"):
+            QMessageBox.information(self, APP_NAME, "الصق رابط مقطع أو حساب من تيك توك أو إنستقرام.")
+            return
+        self.dl_probe_btn.setEnabled(False)
+        self.dl_probe_btn.setText("⏳ أجلب…")
+        cookies = self._dl_cookie_value()
+
+        def go(cmd):
+            w = FuncWorker(lambda: DL.probe(cmd, url, cookies))
+            w.result.connect(self._dl_probed)
+            self._workers.append(w)
+            w.start()
+        self._dl_engine(go)
+
+    def _dl_probed(self, res):
+        self.dl_probe_btn.setEnabled(True)
+        self.dl_probe_btn.setText("🔍  جلب")
+        if isinstance(res, Exception):
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أجيب المقطع:\n\n{res}")
+            return
+        known = {it["url"] for it in self.dl_items}
+        new = [it for it in res if it["url"] not in known]
+        if not new:
+            self.status.setText("المقاطع هذي موجودة في القائمة")
+            return
+        thumbs = []
+        self.dl_list.blockSignals(True)
+        for it in new:
+            it["status"] = ""
+            self.dl_items.append(it)
+            li = QListWidgetItem()
+            li.setFlags(li.flags() | Qt.ItemIsUserCheckable)
+            li.setCheckState(Qt.Checked if len(res) == 1 else Qt.Unchecked)
+            li.setIcon(self._dl_placeholder(it["site"]))
+            li.setSizeHint(QSize(0, 128))
+            self.dl_list.addItem(li)
+            self._dl_item_text(self.dl_list.count() - 1)
+            thumbs.append((self.dl_list.count() - 1, it.get("thumb", "")))
+        self.dl_list.blockSignals(False)
+        self._dl_update_count()
+        tw = ThumbWorker(thumbs)
+        tw.got.connect(self._dl_thumb)
+        tw.finished.connect(lambda tw=tw: self._workers.remove(tw) if tw in self._workers else None)
+        self._workers.append(tw)
+        tw.start()
+        if len(res) > 1:
+            self.status.setText(f"لقيت {len(res)} مقطع — حدد اللي تبيه واضغط «حمّل المحدد»")
+
+    def _dl_placeholder(self, site):
+        pm = QPixmap(64, 112)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        g = QLinearGradient(0, 0, 0, 112)
+        g.setColorAt(0, QColor("#0E2A4D"))
+        g.setColorAt(1, QColor("#06101F"))
+        p.setBrush(QBrush(g))
+        p.setPen(QPen(QColor(56, 189, 248, 90), 1))
+        p.drawRoundedRect(QRectF(0.5, 0.5, 63, 111), 10, 10)
+        f = QFont()
+        f.setPointSize(20)
+        p.setFont(f)
+        p.drawText(QRectF(0, 0, 64, 112), Qt.AlignCenter, {"tiktok": "🎵", "instagram": "📸", "youtube": "▶️"}.get(site, "🎞️"))
+        p.end()
+        return QIcon(pm)
+
+    def _dl_thumb(self, row, data):
+        img = QImage.fromData(data)
+        if img.isNull() or row >= self.dl_list.count():
+            return
+        pm = QPixmap.fromImage(img).scaled(64, 112, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        pm = pm.copy((pm.width() - 64) // 2, (pm.height() - 112) // 2, 64, 112)
+        out = QPixmap(64, 112)
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        p.setRenderHint(QPainter.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0, 0, 64, 112), 10, 10)
+        p.setClipPath(path)
+        p.drawPixmap(0, 0, pm)
+        p.end()
+        self.dl_list.item(row).setIcon(QIcon(out))
+
+    def _dl_item_text(self, row):
+        it = self.dl_items[row]
+        meta = [x for x in (it.get("uploader"), fmt_time(it["duration"]) if it.get("duration") else "",
+                            f"{it['height']}p" if it.get("height") else "",
+                            f"{int(it['fps'])} فريم" if it.get("fps") else "") if x]
+        site = {"tiktok": "🎵 تيك توك", "instagram": "📸 إنستقرام", "youtube": "▶️ يوتيوب"}.get(it["site"], "🔗")
+        lines = [it["title"], f"{site}   " + "  •  ".join(meta)]
+        if it.get("status"):
+            lines.append(it["status"])
+        self.dl_list.blockSignals(True)
+        self.dl_list.item(row).setText("\n".join(lines))
+        self.dl_list.blockSignals(False)
+
+    def _dl_checked(self):
+        return [i for i in range(self.dl_list.count()) if self.dl_list.item(i).checkState() == Qt.Checked]
+
+    def _dl_check_all(self, on):
+        self.dl_list.blockSignals(True)
+        for i in range(self.dl_list.count()):
+            self.dl_list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
+        self.dl_list.blockSignals(False)
+        self._dl_update_count()
+
+    def _dl_update_count(self):
+        n, sel = self.dl_list.count(), len(self._dl_checked())
+        self.dl_empty.setVisible(n == 0)
+        self.dl_list.setVisible(n > 0)
+        self.dl_count.setText(f"{n} مقطع  •  محدد {sel}" if n else "ما فيه مقاطع للحين")
+        self.dl_go.setEnabled(sel > 0 and self.dl_worker is None)
+        self.dl_go.setText(f"⬇️  حمّل المحدد ({sel})" if sel else "⬇️  حمّل المحدد")
+
+    def _dl_open_item(self, li):
+        row = self.dl_list.row(li)
+        p = self.dl_items[row].get("path")
+        if p and os.path.exists(p):
+            self._reveal(p)
+        else:
+            webbrowser.open(self.dl_items[row]["url"])
+
+    def _dl_start(self):
+        rows = self._dl_checked()
+        if not rows:
+            return
+        out = self.dl_dir.text() or self._dl_default_dir()
+        Path(out).mkdir(parents=True, exist_ok=True)
+
+        def go(cmd):
+            jobs = [(r, self.dl_items[r]["url"]) for r in rows]
+            self.dl_worker = DownloadWorker(cmd, jobs, out, self.dl_quality.currentData(),
+                                            self._dl_cookie_value(), int(self.dl_enh_h.currentData() or 0),
+                                            int(self.dl_enh_fps.currentData() or 0), self.gpu_ok)
+            self.dl_worker.progress.connect(self._dl_progress)
+            self.dl_worker.item_done.connect(self._dl_item_done)
+            self.dl_worker.finished_all.connect(self._dl_all_done)
+            self.dl_cancel_btn.show()
+            self._dl_update_count()
+            self._dl_done_paths = []
+            self.dl_worker.start()
+        self._dl_engine(go)
+
+    def _dl_progress(self, row, frac, text):
+        self.dl_items[row]["status"] = text
+        self._dl_item_text(row)
+        self.pbar.setValue(frac)
+        self.status.setText(f"{self.dl_items[row]['title'][:40]} — {text}")
+
+    def _dl_item_done(self, row, ok, msg):
+        it = self.dl_items[row]
+        if ok:
+            it["path"] = msg
+            info = E.probe(msg)
+            it["status"] = f"✅ نزل  •  {info.width}×{info.height}  •  {int(round(info.fps))} فريم  —  دبل كليك يفتح مكانه"
+            self._dl_done_paths.append(msg)
+            self.dl_list.item(row).setCheckState(Qt.Unchecked)
+        else:
+            it["status"] = "❌ " + msg.splitlines()[0][:140]
+            if msg and msg != "أُلغي":
+                self._dl_last_err = msg
+        self._dl_item_text(row)
+
+    def _dl_all_done(self):
+        self.dl_worker = None
+        self.dl_cancel_btn.hide()
+        self._dl_update_count()
+        paths = getattr(self, "_dl_done_paths", [])
+        if paths and self.dl_add.isChecked():
+            self.add_files(paths)
+        self.status.setText(f"✅ نزل {len(paths)} مقطع" + ("  •  انضافت للبرنامج" if paths and self.dl_add.isChecked() else "")
+                            if paths else "ما نزل شي")
+        err = getattr(self, "_dl_last_err", "")
+        if not paths and err:
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أحمّل:\n\n{err}")
+        self._dl_last_err = ""
+
+    def _dl_cancel(self):
+        if self.dl_worker:
+            self.dl_worker.cancel()
+
+    # =====================================================================
+    # 📤 Publish page: algorithm check + caption + semi-automatic upload
+    # =====================================================================
+    GAME_TAGS = {
+        "Warzone": ["#warzone", "#callofduty", "#codwarzone", "#warzoneclips", "#gaming"],
+        "Fortnite": ["#fortnite", "#fortniteclips", "#fortnitebr", "#epicgames", "#gaming"],
+        "Valorant": ["#valorant", "#valorantclips", "#valorantace", "#riotgames", "#gaming"],
+        "Apex Legends": ["#apexlegends", "#apex", "#apexclips", "#apexpredators", "#gaming"],
+        "CS2": ["#cs2", "#counterstrike", "#csgo", "#cs2clips", "#gaming"],
+        "GTA V": ["#gta5", "#gtaonline", "#gta", "#gtarp", "#gaming"],
+        "EA FC": ["#eafc", "#fifa", "#fut", "#ultimateteam", "#gaming"],
+        "Minecraft": ["#minecraft", "#minecraftclips", "#minecraftbuilds", "#mc", "#gaming"],
+        "أي لعبة": ["#gaming", "#gamer", "#gamingclips", "#قيمنق", "#قيمر"],
+    }
+
+    def _publish_page(self):
+        page = QWidget()
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(14)
+
+        # --- left: the video + algorithm check
+        left = QFrame(objectName="Panel")
+        left.setFixedWidth(430)
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(16, 16, 16, 16)
+        ll.setSpacing(10)
+        head = QHBoxLayout()
+        ic = QLabel("🎬", objectName="CardIcon")
+        ic.setAlignment(Qt.AlignCenter)
+        head.addWidget(ic)
+        head.addWidget(QLabel("المقطع اللي بتنشره", objectName="CardTitle"))
+        head.addStretch(1)
+        pick = QPushButton("اختر مقطع…", objectName="Chip")
+        pick.clicked.connect(self._pub_pick)
+        head.addWidget(pick)
+        ll.addLayout(head)
+        self.pub_thumb = QLabel()
+        self.pub_thumb.setAlignment(Qt.AlignCenter)
+        self.pub_thumb.setMinimumHeight(250)
+        self.pub_thumb.setStyleSheet("background:rgba(2,8,18,0.5);border:1px dashed rgba(125,211,252,0.18);"
+                                     "border-radius:14px;color:#8496B0;font-size:13px;")
+        self.pub_thumb.setText("صدّر مقطعك من «🚀 التصدير»\nأو اضغط «اختر مقطع…»")
+        ll.addWidget(self.pub_thumb, 1)
+        self.pub_meta = QLabel("", objectName="Muted")
+        self.pub_meta.setAlignment(Qt.AlignCenter)
+        ll.addWidget(self.pub_meta)
+
+        f, c = card("📊", "فحص الخوارزمية", "هل المقطع جاهز يوصل لناس أكثر؟")
+        self.pub_score = QLabel("—")
+        self.pub_score.setAlignment(Qt.AlignCenter)
+        self.pub_score.setStyleSheet(f"font-size:30px;font-weight:900;color:{ACCENT};")
+        c.addWidget(self.pub_score)
+        self.pub_checks = QVBoxLayout()
+        self.pub_checks.setSpacing(6)
+        c.addLayout(self.pub_checks)
+        ll.addWidget(f)
+        outer.addWidget(left)
+
+        # --- right: caption + publish
+        right = QFrame(objectName="Panel")
+        rl = QVBoxLayout(right)
+        rl.setContentsMargins(20, 18, 20, 18)
+        rl.setSpacing(12)
+        t = QLabel("✍️ الكابشن والهاشتاقات", objectName="CardTitle")
+        t.setStyleSheet("font-size:17px;")
+        rl.addWidget(t)
+        g = QHBoxLayout()
+        g.addWidget(QLabel("اللعبة"))
+        self.pub_game = QComboBox()
+        for k in self.GAME_TAGS:
+            self.pub_game.addItem(k, k)
+        self.pub_game.currentIndexChanged.connect(self._pub_fill_tags)
+        g.addWidget(self.pub_game, 1)
+        rl.addLayout(g)
+        self.pub_hook = QLineEdit()
+        self.pub_hook.setPlaceholderText("أول جملة (الهوك) — مثال: ما توقعت أطلع منها حي 😳")
+        self.pub_hook.textChanged.connect(self._pub_compose)
+        rl.addWidget(self.pub_hook)
+        self.pub_kw = QLineEdit()
+        self.pub_kw.setPlaceholderText("كلمات يدوّر عليها الناس — مثال: وارزون كلات سولو، أفضل سلاح وارزون")
+        self.pub_kw.textChanged.connect(self._pub_compose)
+        rl.addWidget(self.pub_kw)
+        rl.addWidget(QLabel("الهاشتاقات (اضغط عشان تضيف أو تشيل — الأفضل 3 إلى 5)"))
+        self.pub_tags_w = QWidget()
+        self.pub_tags_w.setLayoutDirection(Qt.LeftToRight)
+        self.pub_tags = QHBoxLayout(self.pub_tags_w)
+        self.pub_tags.setContentsMargins(0, 0, 0, 0)
+        self.pub_tags.setSpacing(6)
+        rl.addWidget(self.pub_tags_w)
+        self.pub_caption = QPlainTextEdit()
+        self.pub_caption.setPlaceholderText("الكابشن النهائي يطلع هنا وتقدر تعدّل عليه…")
+        self.pub_caption.setMinimumHeight(120)
+        self.pub_caption.textChanged.connect(self._pub_count)
+        rl.addWidget(self.pub_caption, 1)
+        self.pub_counter = QLabel("", objectName="Muted")
+        rl.addWidget(self.pub_counter)
+        tips = QLabel("💡 الخوارزمية تقيس كم ثانية يتفرجون، وهل يكملون المقطع، وكم مرة يرسلونه لغيرهم. "
+                      "فخلّ أقوى لحظة في أول 3 ثواني، والمقطع قصير يخلص قبل ما يملون. "
+                      "اكتب كلمات يدوّر عليها الناس في الكابشن (تيك توك صار محرك بحث). "
+                      "وإنستقرام يسمح بـ 5 هاشتاقات بس.", objectName="Hint")
+        tips.setWordWrap(True)
+        rl.addWidget(tips)
+        pb = QHBoxLayout()
+        pb.setSpacing(10)
+        self.pub_tt = QPushButton("🎵  انشر على تيك توك", objectName="Primary")
+        self.pub_tt.clicked.connect(lambda: self._pub_go("tiktok"))
+        self.pub_ig = QPushButton("📸  انشر على إنستقرام", objectName="Primary")
+        self.pub_ig.clicked.connect(lambda: self._pub_go("instagram"))
+        self.pub_yt = QPushButton("▶️  يوتيوب شورتس")
+        self.pub_yt.clicked.connect(lambda: self._pub_go("youtube"))
+        for b in (self.pub_tt, self.pub_ig, self.pub_yt):
+            b.setEnabled(False)
+            pb.addWidget(b)
+        rl.addLayout(pb)
+        self.pub_steps = QLabel("", objectName="Hint")
+        self.pub_steps.setWordWrap(True)
+        self.pub_steps.hide()
+        rl.addWidget(self.pub_steps)
+        outer.addWidget(right, 1)
+
+        self.pub_path = ""
+        self.pub_sel_tags: list = []
+        self._pub_fill_tags()
+        return page
+
+    def _pub_fill_tags(self, *_):
+        while self.pub_tags.count():
+            it = self.pub_tags.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        tags = self.GAME_TAGS.get(self.pub_game.currentData(), [])
+        self.pub_sel_tags = tags[:4]
+        for tg in tags:
+            b = QPushButton("\u200e" + tg, objectName="Chip")
+            b.setCheckable(True)
+            b.setChecked(tg in self.pub_sel_tags)
+            b.toggled.connect(lambda on, tg=tg: self._pub_toggle_tag(tg, on))
+            self.pub_tags.addWidget(b)
+        self.pub_tags.addStretch(1)
+        self._pub_compose()
+
+    def _pub_toggle_tag(self, tg, on):
+        if on and tg not in self.pub_sel_tags:
+            self.pub_sel_tags.append(tg)
+        elif not on and tg in self.pub_sel_tags:
+            self.pub_sel_tags.remove(tg)
+        self._pub_compose()
+
+    def _pub_compose(self, *_):
+        parts = []
+        if self.pub_hook.text().strip():
+            parts.append(self.pub_hook.text().strip())
+        if self.pub_kw.text().strip():
+            parts.append(self.pub_kw.text().strip())
+        if self.pub_sel_tags:
+            parts.append(" ".join(self.pub_sel_tags))
+        self.pub_caption.setPlainText("\n\n".join(parts))
+
+    def _pub_count(self):
+        txt = self.pub_caption.toPlainText()
+        n = len(txt)
+        tags = len(re.findall(r"#\w+", txt))
+        warn = "  ⚠️ إنستقرام يقبل 5 هاشتاقات بس" if tags > 5 else ""
+        self.pub_counter.setText(f"{n} / 2200 حرف  •  {tags} هاشتاق{warn}")
+
+    def _pub_pick(self):
+        start = str(Path(self.last_out).parent) if getattr(self, "last_out", "") else ""
+        f, _ = QFileDialog.getOpenFileName(self, "اختر المقطع", start, "Video (*.mp4 *.mov *.mkv *.webm)")
+        if f:
+            self._pub_set(f)
+
+    def _pub_set(self, path):
+        if not path or not os.path.exists(path):
+            return
+        self.pub_path = path
+        for b in (self.pub_tt, self.pub_ig, self.pub_yt):
+            b.setEnabled(True)
+        info = E.probe(path)
+        size = os.path.getsize(path) / (1 << 20)
+        self.pub_meta.setText(f"{Path(path).name}\n{info.width}×{info.height}  •  {fmt_time(info.duration)}  •  "
+                              f"{int(round(info.fps))} فريم  •  {size:.0f} ميقا")
+        png = os.path.join(self.tmp, "pub_thumb.png")
+        cmd = E.frame_command(path, png, min(1.0, info.duration / 3), None, info)
+        ok, _e = E.run_frame(cmd)
+        if ok and os.path.exists(png):
+            pm = QPixmap(png).scaled(380, 250, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            self.pub_thumb.setPixmap(pm)
+        self.pub_score.setText("…")
+        self._pub_clear_checks()
+        w = FuncWorker(lambda: self._pub_analyze(path, info))
+        w.result.connect(self._pub_checks_ready)
+        self._workers.append(w)
+        w.start()
+
+    def _pub_analyze(self, path, info):
+        checks = []   # (ok: 2 good / 1 so-so / 0 bad, title, detail)
+        ar = info.width / info.height if info.height else 1
+        checks.append((2 if abs(ar - 9 / 16) < 0.03 else 0, "المقاس عمودي 9:16",
+                       "مضبوط للتيك توك والريلز" if abs(ar - 9 / 16) < 0.03 else
+                       "المقطع مو عمودي — حوّله من «الفلاتر ← الشكل» عشان يملا الشاشة"))
+        short = min(info.width, info.height)
+        checks.append((2 if short >= 1080 else 1 if short >= 720 else 0, "الدقة",
+                       f"{short}p — " + ("ممتازة" if short >= 1080 else "مقبولة، 1080p أحسن" if short >= 720 else
+                                         "قليلة — المنصات تقلل وصول المقاطع اللي دقتها ضعيفة")))
+        d = info.duration
+        checks.append((2 if d <= 60 else 1 if d <= 180 else 0, "المدة",
+                       f"{fmt_time(d)} — " + ("قصير، أسهل الناس يكملونه للآخر" if d <= 60 else
+                                              "تمام، بس كل ما قصر زادت نسبة الإكمال" if d <= 180 else
+                                              "أطول من 3 دقايق — إنستقرام ما يوصله لناس ما يتابعونك")))
+        checks.append((2 if info.fps >= 50 else 1 if info.fps >= 29 else 0, "السلاسة",
+                       f"{int(round(info.fps))} فريم"))
+        hook = None
+        try:
+            if info.has_audio and d > 4:
+                x = HL._audio(path, info, -1, E.Settings())
+                curve = HL.score_curve(x) if x is not None else None
+                if curve is not None and len(curve) > 4:
+                    import numpy as np
+                    n3 = max(1, int(3.0 / HL.HOP))
+                    first = float(np.mean(curve[:n3]))
+                    top = float(np.percentile(curve, 90)) or 1.0
+                    hook = max(0.0, min(1.0, first / top))
+        except Exception:  # noqa
+            hook = None
+        if hook is not None:
+            checks.append((2 if hook >= 0.6 else 1 if hook >= 0.35 else 0, "قوة الهوك (أول 3 ثواني)",
+                           f"{int(hook * 100)}% — " + ("البداية قوية 🔥" if hook >= 0.6 else
+                                                       "حط أقوى لقطة في البداية عشان ما يسحبون" if hook < 0.35 else
+                                                       "لا بأس، بس لو تبدأ بالأكشن أحسن")))
+        else:
+            checks.append((1, "قوة الهوك (أول 3 ثواني)", "ما قدرت أحللها — تأكد إن أول 3 ثواني فيها أكشن"))
+        checks.append((2 if info.has_audio else 0, "الصوت",
+                       "فيه صوت" if info.has_audio else "المقطع بدون صوت — المنصات تقلل وصول المقاطع الصامتة"))
+        cap = bool(self.cap_show.isChecked() and self.transcripts) or bool(self.text_layers)
+        checks.append((2 if cap else 1, "نص أو كابشن على المقطع",
+                       "موجود — يساعد اللي يتفرجون بدون صوت" if cap else
+                       "كثير يتفرجون بدون صوت — جرّب «الكابشن التلقائي»"))
+        return checks
+
+    def _pub_clear_checks(self):
+        while self.pub_checks.count():
+            it = self.pub_checks.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+
+    def _pub_checks_ready(self, res):
+        self._pub_clear_checks()
+        if isinstance(res, Exception):
+            self.pub_score.setText("—")
+            return
+        total = sum(c[0] for c in res)
+        score = int(round(100 * total / (2 * len(res))))
+        self.pub_score.setText(f"{score}%")
+        col = GOOD if score >= 80 else "#FBBF24" if score >= 55 else BAD
+        self.pub_score.setStyleSheet(f"font-size:30px;font-weight:900;color:{col};")
+        for ok, title, detail in res:
+            ic = {2: "✅", 1: "🟡", 0: "⚠️"}[ok]
+            l = QLabel(f"{ic}  <b>{title}</b><br><span style='color:#8496B0'>{detail}</span>")
+            l.setWordWrap(True)
+            l.setTextFormat(Qt.RichText)
+            self.pub_checks.addWidget(l)
+
+    def _pub_go(self, where):
+        if not self.pub_path:
+            return
+        cap = self.pub_caption.toPlainText().strip()
+        if where == "instagram" and len(re.findall(r"#\w+", cap)) > 5:
+            QMessageBox.information(self, APP_NAME, "إنستقرام يقبل 5 هاشتاقات بس — شيل الزيادة أول.")
+            return
+        QApplication.clipboard().setText(cap)
+        self._dl_last_clip = DL.find_link(cap)   # don't treat our own caption as a link to download
+        url = {"tiktok": "https://www.tiktok.com/tiktokstudio/upload",
+               "instagram": "https://www.instagram.com/",
+               "youtube": "https://www.youtube.com/upload"}[where]
+        webbrowser.open(url)
+        self._reveal(self.pub_path)
+        name = {"tiktok": "تيك توك", "instagram": "إنستقرام", "youtube": "يوتيوب"}[where]
+        extra = {"instagram": "في إنستقرام اضغط ➕ «إنشاء» فوق وبعدها اسحب المقطع.",
+                 "tiktok": "في صفحة الرفع اسحب المقطع أو اضغط «Select video».",
+                 "youtube": "اسحب المقطع لصفحة الرفع — العمودي وأقل من 3 دقايق ينزل شورتس تلقائيًا."}[where]
+        self.pub_steps.setText(f"✅ نسخت الكابشن، وفتحت لك {name} ومجلد المقطع.\n"
+                               f"1) {extra}\n2) في خانة الوصف اضغط Ctrl+V عشان تلصق الكابشن.\n3) انشر 🚀")
+        self.pub_steps.show()
+
     # ---------------- persistence ----------------
     def _load_json(self, name, default):
         try:
@@ -1945,7 +2868,10 @@ class MainWindow(QMainWindow):
              ("🎨", "الفلاتر", "الألوان والواقعية والفيس كام والشكل"),
              ("✍️", "النصوص", "الكابشن التلقائي والنصوص والشعارات"),
              ("🔊", "الصوت", "تراكات OBS والموسيقى الخلفية"),
-             ("🚀", "التصدير", "راجع وطلّع مقطعك")]
+             ("🚀", "التصدير", "راجع وطلّع مقطعك"),
+             ("⬇️", "التحميل", "جيب مقاطعك من تيك توك وإنستقرام بأعلى جودة"),
+             ("📤", "النشر", "فحص الخوارزمية، الكابشن، وانشر على تيك توك وإنستقرام")]
+    NAV_ORDER = [5, 0, 1, 2, 3, 4, 6]
 
     def _header(self):
         h = QHBoxLayout()
@@ -1968,7 +2894,7 @@ class MainWindow(QMainWindow):
         self.cv_badge = QLabel("", objectName="Badge")
         self.cap_badge = QLabel("", objectName="Badge")
         for b in (self.cap_badge, self.cv_badge, self.ff_badge, self.gpu_badge):
-            b.setStyleSheet("background:rgba(255,255,255,0.05);color:#8F8F98;")
+            b.setStyleSheet("background:rgba(255,255,255,0.05);color:#8496B0;")
             h.addWidget(b)
         self._set_badge(self.cv_badge, "كشف الفيس كام ✓" if FC.HAVE_CV else "كشف الفيس كام ✕", FC.HAVE_CV)
         ok = CAP.available()
@@ -1986,25 +2912,26 @@ class MainWindow(QMainWindow):
         logo.setAlignment(Qt.AlignCenter)
         glow(logo, ACCENT, 34, 170)
         v.addWidget(logo)
-        name = QLabel("VIBORY")
+        name = QLabel("NOVA")
         name.setAlignment(Qt.AlignCenter)
-        name.setStyleSheet(f"color:{ACCENT};font-weight:900;font-size:15px;letter-spacing:2px;")
+        name.setStyleSheet("color:#FFFFFF;font-weight:900;font-size:17px;letter-spacing:4px;")
         v.addWidget(name)
         stu = QLabel("STUDIO")
         stu.setAlignment(Qt.AlignCenter)
-        stu.setStyleSheet("color:#8F8F98;font-weight:800;font-size:9px;letter-spacing:3px;")
+        stu.setStyleSheet(f"color:{ACCENT};font-weight:800;font-size:9px;letter-spacing:4px;")
         v.addWidget(stu)
         v.addSpacing(14)
         self.page_group = QButtonGroup(self)
-        for i, (ic, txt, _sub) in enumerate(self.PAGES):
+        for i in self.NAV_ORDER:
+            ic, txt, _sub = self.PAGES[i]
             b = QToolButton(objectName="Nav")
             b.setText(f"{txt}")
-            b.setIcon(emoji_icon(ic, 26))
-            b.setIconSize(QSize(34, 34))
+            b.setIcon(emoji_icon(ic, 24))
+            b.setIconSize(QSize(28, 28))
             b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.setFixedSize(86, 78)
+            b.setFixedSize(86, 64)
             self.page_group.addButton(b, i)
             v.addWidget(b, 0, Qt.AlignHCenter)
         self.page_group.idClicked.connect(self.set_page)
@@ -2013,20 +2940,20 @@ class MainWindow(QMainWindow):
                                  ("📂", "فتح", self.open_project, "فتح مشروع (Ctrl+O)")):
             b = QToolButton(objectName="Nav")
             b.setText(txt)
-            b.setIcon(emoji_icon(ic, 20))
-            b.setIconSize(QSize(24, 24))
-            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-            b.setFixedSize(86, 58)
+            b.setIcon(emoji_icon(ic, 16))
+            b.setIconSize(QSize(18, 18))
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setFixedSize(86, 36)
             b.setToolTip(tip)
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(fn)
             v.addWidget(b, 0, Qt.AlignHCenter)
         hb = QToolButton(objectName="Nav")
         hb.setText("شرح")
-        hb.setIcon(emoji_icon("❔", 22))
-        hb.setIconSize(QSize(28, 28))
-        hb.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
-        hb.setFixedSize(86, 66)
+        hb.setIcon(emoji_icon("❔", 16))
+        hb.setIconSize(QSize(18, 18))
+        hb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        hb.setFixedSize(86, 36)
         hb.setCursor(Qt.PointingHandCursor)
         hb.clicked.connect(self.start_tour)
         self.help_btn = hb
@@ -2077,7 +3004,7 @@ class MainWindow(QMainWindow):
         head.addWidget(QLabel("المقاطع", objectName="CardTitle"))
         head.addStretch(1)
         self.count_lbl = QLabel("0", objectName="Badge")
-        self.count_lbl.setStyleSheet("background:rgba(229,16,30,0.18);color:#FF8F97;")
+        self.count_lbl.setStyleSheet("background:rgba(56,189,248,0.18);color:#CBEFFF;")
         head.addWidget(self.count_lbl)
         lay.addLayout(head)
         add = QPushButton("＋  إضافة مقاطع", objectName="Accent")
@@ -2521,8 +3448,9 @@ class MainWindow(QMainWindow):
         head.addStretch(1)
         head.addWidget(QLabel("الانتقال"))
         self.trans_cb = QComboBox()
-        for tt, v in [("قص مباشر", "none"), ("تلاشي", "fade"), ("فلاش أبيض", "fadewhite"),
-                      ("زووم", "zoomin"), ("سحب", "slideleft"), ("دائرة", "circleopen")]:
+        self.trans_cb.setMaxVisibleItems(16)
+        self.trans_cb.setToolTip("الانتقال بين اللقطات في المونتاج")
+        for v, tt in E.TRANSITION_NAMES:
             self.trans_cb.addItem(tt, v)
         head.addWidget(self.trans_cb)
         self.trans_dur = QComboBox()
@@ -2993,6 +3921,21 @@ class MainWindow(QMainWindow):
     def set_page(self, i):
         self.page = i
         self.page_group.button(i).setChecked(True)
+        ic, ttl, sub = self.PAGES[i]
+        self.page_title.setText(f"{ic}  {ttl}")
+        self.page_sub.setText(sub)
+        self.export_btn.setVisible(i < 5)
+        if i >= 5:
+            self.main_stack.setCurrentIndex(i - 4)
+            if i == 6:
+                if self.last_out and self.last_out != self.pub_path and os.path.exists(self.last_out):
+                    self._pub_set(self.last_out)
+            elif i == 5 and not self.dl_url.text():
+                link = DL.find_link(QApplication.clipboard().text())
+                if link:
+                    self.dl_url.setText(link)
+            return
+        self.main_stack.setCurrentIndex(0)
         self.left_stack.setCurrentIndex(self.LEFT_OF[i])
         self.right_stack.setCurrentIndex(i)
         ic, ttl, sub = self.PAGES[i]
@@ -3555,6 +4498,35 @@ class MainWindow(QMainWindow):
         self.mont_toggle.toggled.connect(lambda *_: (self._update_export_btn(), self._update_summary()))
         c.insertWidget(0, self.mont_toggle)
         lay_e.addWidget(f)
+
+        # quick platform presets
+        f, c = card("📱", "جاهز للمنصة", "إعدادات مضبوطة على تيك توك والريلز بضغطة")
+        pr = QHBoxLayout()
+        for t, fn in (("🎵 تيك توك", lambda: self._platform_preset("tiktok")),
+                      ("📸 ريلز", lambda: self._platform_preset("reels")),
+                      ("▶️ يوتيوب", lambda: self._platform_preset("youtube"))):
+            b = QPushButton(t, objectName="Chip")
+            b.clicked.connect(fn)
+            pr.addWidget(b)
+        c.addLayout(pr)
+        self.preset_msg = QLabel("", objectName="Hint")
+        self.preset_msg.setWordWrap(True)
+        self.preset_msg.hide()
+        c.addWidget(self.preset_msg)
+        lay_e.addWidget(f)
+
+        # fade in / out of the whole video
+        f, c = card("🌗", "تلاشي البداية والنهاية", "يبدأ ويخلص بنعومة")
+        self.fade_in = LabeledSlider("تلاشي في البداية", 0, 3, 0.0, scale=10, fmt=lambda v: "إيقاف" if v < 0.05 else f"{v:.1f} ث")
+        self.fade_out = LabeledSlider("تلاشي في النهاية", 0, 4, 0.0, scale=10, fmt=lambda v: "إيقاف" if v < 0.05 else f"{v:.1f} ث")
+        self.fade_color = QComboBox()
+        self.fade_color.addItem("للأسود ⬛", "black")
+        self.fade_color.addItem("للأبيض ⚪", "white")
+        for w in (self.fade_in, self.fade_out):
+            c.addWidget(w)
+        c.addWidget(self.fade_color)
+        add_card_reset(f, lambda _=False, w=f: reset_sliders(w))
+        lay_e.addWidget(f)
         lay_e.addStretch(1)
         nxt = QPushButton("التالي: النصوص والكابشن  ←", objectName="Accent")
         nxt.clicked.connect(lambda: self.set_page(2))
@@ -3797,7 +4769,7 @@ class MainWindow(QMainWindow):
         self.summary_lbl = QLabel("", objectName="Muted")
         self.summary_lbl.setWordWrap(True)
         self.summary_lbl.setTextFormat(Qt.RichText)
-        self.summary_lbl.setStyleSheet("font-size:13px;color:#D0D0D6;line-height:150%;")
+        self.summary_lbl.setStyleSheet("font-size:13px;color:#CCD8E8;line-height:150%;")
         c.addWidget(self.summary_lbl)
         lay.addWidget(f)
         back = QPushButton("→  رجوع للفلاتر", objectName="Chip")
@@ -3856,7 +4828,7 @@ class MainWindow(QMainWindow):
                        "5) اضغط A تنضاف للمونتاج\n"
                        "6) N للمقطع اللي بعده وكرر\n"
                        "7) رتّب اللقطات بالسحب تحت", objectName="Muted")
-        steps.setStyleSheet("font-size:13px;color:#D0D0D6;line-height:160%;")
+        steps.setStyleSheet("font-size:13px;color:#CCD8E8;line-height:160%;")
         c.addWidget(steps)
         lay.addWidget(f)
         f, c = card("⌨️", "الاختصارات", open_=False)
@@ -3865,7 +4837,7 @@ class MainWindow(QMainWindow):
                       "• I و O: بداية ونهاية اللقطة\n• A: أضف للمونتاج\n• K: لحظة الكل (للإفكتات)\n"
                       "• N و P: المقطع التالي / السابق\n• Ctrl+S حفظ • Ctrl+O فتح",
                       objectName="Muted")
-        keys.setStyleSheet("font-size:13px;color:#D0D0D6;line-height:160%;")
+        keys.setStyleSheet("font-size:13px;color:#CCD8E8;line-height:160%;")
         c.addWidget(keys)
         lay.addWidget(f)
         tip = QLabel("ما تبي مونتاج؟ عادي — روح للفلاتر على طول وصدّر كل مقطع لحاله.", objectName="Hint")
@@ -3921,9 +4893,13 @@ class MainWindow(QMainWindow):
         self.txt_list = QListWidget()
         self.txt_list.setFixedHeight(96)
         self.txt_list.setStyleSheet("QListWidget::item{padding:6px;border-radius:8px;}"
-                                    "QListWidget::item:selected{background:rgba(229,16,30,0.25);}")
+                                    "QListWidget::item:selected{background:rgba(56,189,248,0.25);}")
         self.txt_list.currentRowChanged.connect(self._txt_select)
         c.addWidget(self.txt_list)
+        el_lbl = QLabel("إيموجي — اضغط عشان تضيفه للنص المحدد، أو شغّل «ملصق لحاله»", objectName="Muted")
+        el_lbl.setWordWrap(True)
+        c.addWidget(el_lbl)
+        c.addWidget(self._emoji_panel())
 
         ed = QWidget()
         el = QVBoxLayout(ed)
@@ -3943,9 +4919,7 @@ class MainWindow(QMainWindow):
         tl_.addWidget(QLabel("الخط"))
         self.txt_font = QComboBox()
         self.txt_font.setMaxVisibleItems(14)
-        for fam in BUNDLED_FONTS + SYSTEM_AR_FONTS:
-            self.txt_font.addItem(f"أبجد هوز  —  {fam}", fam)
-            self.txt_font.setItemData(self.txt_font.count() - 1, QFont(fam, 13), Qt.FontRole)
+        fill_font_combo(self.txt_font)
         self.txt_font.currentIndexChanged.connect(self._txt_changed)
         tl_.addWidget(self.txt_font)
         r1 = QHBoxLayout()
@@ -4100,6 +5074,73 @@ class MainWindow(QMainWindow):
         else:
             self.txt_editor.hide()
 
+    def _emoji_panel(self):
+        box = QFrame()
+        box.setStyleSheet("QFrame{background:rgba(2,8,18,0.45);border:1px solid rgba(125,211,252,0.10);"
+                          "border-radius:12px;}")
+        v = QVBoxLayout(box)
+        v.setContentsMargins(8, 8, 8, 8)
+        v.setSpacing(6)
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        self.emoji_tabs = QButtonGroup(box)
+        for i, (ic, name, _e) in enumerate(EMOJI_SETS):
+            b = QPushButton(f"{ic}", objectName="Seg")
+            b.setToolTip(name)
+            b.setCheckable(True)
+            b.setFixedSize(36, 32)
+            b.setStyleSheet("padding:0;font-size:16px;")
+            self.emoji_tabs.addButton(b, i)
+            top.addWidget(b)
+        top.addStretch(1)
+        v.addLayout(top)
+        top = QHBoxLayout()
+        self.emoji_as_sticker = Toggle("كل إيموجي يصير ملصق لحاله")
+        self.emoji_as_sticker.setToolTip("مطفي: الإيموجي ينضاف داخل النص اللي تكتبه\n"
+                                         "شغّال: كل إيموجي يصير ملصق كبير لحاله تتحكم بمكانه وحجمه")
+        top.addWidget(self.emoji_as_sticker)
+        top.addStretch(1)
+        v.addLayout(top)
+        self.emoji_grid_w = QWidget()
+        self.emoji_grid = QGridLayout(self.emoji_grid_w)
+        self.emoji_grid.setContentsMargins(0, 0, 0, 0)
+        self.emoji_grid.setSpacing(3)
+        v.addWidget(self.emoji_grid_w)
+        self.emoji_tabs.idClicked.connect(self._emoji_fill)
+        self.emoji_tabs.button(0).setChecked(True)
+        self._emoji_fill(0)
+        return box
+
+    def _emoji_fill(self, i):
+        while self.emoji_grid.count():
+            it = self.emoji_grid.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        ems = EMOJI_SETS[i][2].split()
+        cols = 8
+        for k, e in enumerate(ems):
+            b = QToolButton(objectName="Emoji")
+            b.setFixedSize(34, 34)
+            b.setText(e)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, e=e: self._emoji_pick(e))
+            self.emoji_grid.addWidget(b, k // cols, k % cols)
+
+    def _emoji_pick(self, e):
+        r = self.txt_list.currentRow()
+        if self.emoji_as_sticker.isChecked() or r < 0 or self.text_layers[r].get("type") == "image":
+            L = new_text_layer("plain")
+            L.update(text=e, size=170, bold=False, shadow=True, outline=False,
+                     x=0.5, y=0.3 + 0.05 * (len(self.text_layers) % 6))
+            self.text_layers.append(L)
+            self._txt_refresh_list()
+            self._after_text_change()
+            return
+        cur = self.txt_edit.textCursor()
+        cur.insertText(e)
+        self.txt_edit.setTextCursor(cur)
+        self.txt_edit.setFocus()
+
     def _add_text(self, kind):
         L = new_text_layer(kind)
         if L["font"] not in BUNDLED_FONTS + SYSTEM_AR_FONTS and BUNDLED_FONTS:
@@ -4189,8 +5230,8 @@ class MainWindow(QMainWindow):
         self.txt_icon_side.setCurrentIndex(max(0, self.txt_icon_side.findData(L.get("icon_side", "right"))))
         self.txt_glow.set_now(bool(L.get("glow")))
         self.txt_grad.set_now(bool(L.get("gradient")))
-        self._set_btn_color(self.txt_gcolor, L.get("glow_color", "#E5101E"))
-        self._set_btn_color(self.txt_color2, L.get("color2", "#E5101E"))
+        self._set_btn_color(self.txt_gcolor, L.get("glow_color", "#38BDF8"))
+        self._set_btn_color(self.txt_color2, L.get("color2", "#38BDF8"))
         self.txt_gsize.setValue(float(L.get("glow_size", 18)), silent=True)
         self.txt_in.setCurrentIndex(max(0, self.txt_in.findData(L.get("anim_in", "fade"))))
         self.txt_out.setCurrentIndex(max(0, self.txt_out.findData(L.get("anim_out", "none"))))
@@ -4309,9 +5350,9 @@ class MainWindow(QMainWindow):
         f, c = card("💬", "شكل الكابشن", "كيف يطلع كلامك على المقطع")
         pr = QHBoxLayout()
         looks = {
-            "تيك توك": dict(mode="word", anim="pop", hl="#E5101E", stroke=True, glow=False, box=False, size=84),
-            "مربع": dict(mode="box", anim="pop", hl="#E5101E", stroke=False, glow=False, box=False, size=80),
-            "نيون": dict(mode="line", anim="fade", stroke=False, glow=True, glow_color="#E5101E", size=80),
+            "تيك توك": dict(mode="word", anim="pop", hl="#38BDF8", stroke=True, glow=False, box=False, size=84),
+            "مربع": dict(mode="box", anim="pop", hl="#38BDF8", stroke=False, glow=False, box=False, size=80),
+            "نيون": dict(mode="line", anim="fade", stroke=False, glow=True, glow_color="#38BDF8", size=80),
             "كلمة كبيرة": dict(mode="single", anim="pop", stroke=True, glow=True, size=130),
         }
         for name, vals in looks.items():
@@ -4336,9 +5377,7 @@ class MainWindow(QMainWindow):
         c.addWidget(QLabel("الخط"))
         self.cap_font = QComboBox()
         self.cap_font.setMaxVisibleItems(14)
-        for fam in BUNDLED_FONTS + SYSTEM_AR_FONTS:
-            self.cap_font.addItem(f"أبجد هوز  —  {fam}", fam)
-            self.cap_font.setItemData(self.cap_font.count() - 1, QFont(fam, 13), Qt.FontRole)
+        fill_font_combo(self.cap_font)
         c.addWidget(self.cap_font)
         self.cap_size = LabeledSlider("حجم الخط", 30, 200, 84, scale=1, fmt=lambda v: f"{int(v)}")
         c.addWidget(self.cap_size)
@@ -4494,7 +5533,7 @@ class MainWindow(QMainWindow):
         for r, ln in enumerate(self._cap_lines_cache):
             ti = QTableWidgetItem(fmt_time(ln["s"]))
             ti.setFlags(ti.flags() & ~Qt.ItemIsEditable)
-            ti.setForeground(QColor("#8F8F98"))
+            ti.setForeground(QColor("#8496B0"))
             self.cap_table.setItem(r, 0, ti)
             self.cap_table.setItem(r, 1, QTableWidgetItem(" ".join(w["w"] for w in ln["words"])))
         self.cap_table.blockSignals(False)
@@ -4607,7 +5646,7 @@ class MainWindow(QMainWindow):
         segs = [{"path": sg["path"], "start": sg["start"], "end": sg["end"], "fx": sg.get("fx") or {}}
                 for sg in self.segments()]
         used = {c["path"] for c in clips} | {s_["path"] for s_ in segs}
-        return {"app": "VIBORY Studio", "version": VERSION, "clips": clips, "segments": segs,
+        return {"app": "NOVA Studio", "version": VERSION, "clips": clips, "segments": segs,
                 "settings": self.read_settings().to_dict(),
                 "transcripts": {k: v for k, v in self.transcripts.items() if k in used}}
 
@@ -4617,12 +5656,12 @@ class MainWindow(QMainWindow):
             return
         path = self.project_path
         if not path or as_new:
-            start = str(Path(self.listw.item(0).data(Qt.UserRole)["path"]).parent / "مشروعي.vibory")
-            path, _ = QFileDialog.getSaveFileName(self, "حفظ المشروع", start, "VIBORY Project (*.vibory)")
+            start = str(Path(self.listw.item(0).data(Qt.UserRole)["path"]).parent / "مشروعي.nova")
+            path, _ = QFileDialog.getSaveFileName(self, "حفظ المشروع", start, "NOVA Project (*.nova)")
             if not path:
                 return
-            if not path.lower().endswith(".vibory"):
-                path += ".vibory"
+            if not path.lower().endswith((".nova", ".vibory")):
+                path += ".nova"
         try:
             Path(path).write_text(json.dumps(self._project_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
         except OSError as ex:
@@ -4633,7 +5672,7 @@ class MainWindow(QMainWindow):
         self.status.setText(f"💾 انحفظ المشروع: {Path(path).name}")
 
     def open_project(self):
-        path, _ = QFileDialog.getOpenFileName(self, "فتح مشروع", "", "VIBORY Project (*.vibory)")
+        path, _ = QFileDialog.getOpenFileName(self, "فتح مشروع", "", "NOVA Project (*.nova *.vibory)")
         if path:
             self.load_project(path)
 
@@ -4707,7 +5746,7 @@ class MainWindow(QMainWindow):
     def _check_update(self):
         def job():
             req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
-                                         headers={"User-Agent": "VIBORY-Studio"})
+                                         headers={"User-Agent": "NOVA-Studio"})
             with urllib.request.urlopen(req, timeout=6) as r:
                 d = json.loads(r.read().decode("utf-8"))
             setup = next((a.get("browser_download_url") for a in d.get("assets", [])
@@ -4749,7 +5788,7 @@ class MainWindow(QMainWindow):
         if r != QMessageBox.Yes:
             return
         self._autosave()
-        dst = os.path.join(tempfile.gettempdir(), "VIBORYStudio-Setup.exe")
+        dst = os.path.join(tempfile.gettempdir(), "NovaStudio-Setup.exe")
         self.update_btn.setEnabled(False)
         self.update_btn.setText("⬇️ أنزّل التحديث… 0%")
         self.upd_worker = UpdateWorker(setup, dst)
@@ -4778,7 +5817,7 @@ class MainWindow(QMainWindow):
         ui = self._load_json("ui.json", {})
         ui["tour_offered"] = True
         self._save_json("ui.json", ui)
-        r = QMessageBox.question(self, APP_NAME, "هلا فيك في VIBORY Studio 👋\n\n"
+        r = QMessageBox.question(self, APP_NAME, "هلا فيك في NOVA Studio ✨\n\n"
                                  "تبي جولة سريعة تشرح لك البرنامج خطوة خطوة؟\n"
                                  "(تقدر تشوفها بعدين من زر «❔ شرح البرنامج»)")
         if r == QMessageBox.Yes:
@@ -4791,9 +5830,12 @@ class MainWindow(QMainWindow):
 
         def add(page, w, title, text):
             S.append({"page": page, "w": w, "title": title, "text": text})
-        add(0, lambda: self.page_group.button(0).parentWidget(), "5 مراحل",
-            "على اليمين مراحل البرنامج بالترتيب:\n✂️ المونتاج • 🎨 الفلاتر • ✍️ النصوص والكابشن • "
-            "🔊 الصوت • 🚀 التصدير.\nاضغط على أي مرحلة تنتقل لها.")
+        add(0, lambda: self.page_group.button(0).parentWidget(), "مراحل البرنامج",
+            "على اليمين مراحل البرنامج بالترتيب:\n⬇️ التحميل • ✂️ المونتاج • 🎨 الفلاتر • ✍️ النصوص والكابشن • "
+            "🔊 الصوت • 🚀 التصدير • 📤 النشر.\nاضغط على أي مرحلة تنتقل لها.")
+        add(5, lambda: self.dl_url, "⬇️ جيب مقاطعك",
+            "انسخ رابط أي مقطع من تيك توك أو إنستقرام (أو رابط حسابك كامل) والبرنامج يلقطه من الحافظة. "
+            "اضغط «جلب» بعدين «حمّل المحدد» — وينضاف للبرنامج على طول.")
         add(0, lambda: self.left_stack.widget(0), "مقاطعك",
             "اضغط «إضافة مقاطع» أو اسحب مقاطعك على البرنامج. وتحت تقدر تقص المقطع لو بتصدّره لحاله.")
         add(0, lambda: self.stack, "مشغّل القص",
@@ -4829,7 +5871,13 @@ class MainWindow(QMainWindow):
         add(4, lambda: card_of(self.codec), "إعدادات التصدير",
             "مونتاج واحد أو كل مقطع لحاله، والجودة، وكرت NVIDIA يسرّع.")
         add(4, lambda: self.export_btn, "صدّر! 🚀",
-            "اضغط هنا ويطلع مقطعك. وتقدر تعيد الشرح أي وقت من زر «❔ شرح» تحت القائمة.")
+            "اضغط هنا ويطلع مقطعك.")
+        add(6, lambda: card_of(self.pub_score), "📤 فحص الخوارزمية",
+            "بعد التصدير يفحص البرنامج مقطعك: المقاس والدقة والمدة وقوة أول 3 ثواني — "
+            "وهذي أهم الأشياء اللي تقيسها خوارزمية تيك توك وإنستقرام.")
+        add(6, lambda: self.pub_tt, "انشر بضغطة",
+            "اكتب الكابشن واختر الهاشتاقات، واضغط «انشر» — البرنامج ينسخ الكابشن ويفتح لك صفحة الرفع ومجلد المقطع. "
+            "وتقدر تعيد الشرح أي وقت من زر «❔ شرح».")
         self.tour = TourOverlay(self, S)
 
     # ---- music
@@ -4895,7 +5943,7 @@ class MainWindow(QMainWindow):
             on.set_now(v > 0.001)
             top.addWidget(on, 1)
             lvl = QLabel("…", objectName="Badge")
-            lvl.setStyleSheet("background:rgba(255,255,255,0.06);color:#8F8F98;padding:2px 8px;")
+            lvl.setStyleSheet("background:rgba(255,255,255,0.06);color:#8496B0;padding:2px 8px;")
             top.addWidget(lvl)
             rl.addLayout(top)
             sl = LabeledSlider("مستوى الصوت", 0, 2, 1.0, fmt=pct)
@@ -5106,6 +6154,8 @@ class MainWindow(QMainWindow):
             codec=self.codec.currentData(), quality=int(self.quality.currentData()),
             use_gpu=self.gpu_chk.isChecked(), fps=self.fps.currentData(),
             output_dir=self.out_dir.text(),
+            fade_in=self.fade_in.value(), fade_out=self.fade_out.value(),
+            fade_color=self.fade_color.currentData() or "black",
         )
 
     def apply_settings(self, s: E.Settings):
@@ -5144,6 +6194,9 @@ class MainWindow(QMainWindow):
         self.cap_show.set_now(bool(s.cap_on))
         self._cap_style_to_ui()
         self._txt_refresh_list()
+        self.fade_in.setValue(float(s.fade_in or 0), silent=True)
+        self.fade_out.setValue(float(s.fade_out or 0), silent=True)
+        self.fade_color.setCurrentIndex(max(0, self.fade_color.findData(s.fade_color or "black")))
         for cb, v in ((self.trans_cb, s.transition), (self.trans_dur, float(s.transition_dur))):
             i = cb.findData(v)
             if i >= 0:
@@ -5153,6 +6206,27 @@ class MainWindow(QMainWindow):
         self.out_dir.setText(s.output_dir or "")
         self._loading = False
         self._update_visibility()
+
+    def _platform_preset(self, kind):
+        """One click: codec / quality / fps / shape tuned for the platform."""
+        self.codec.setCurrentIndex(max(0, self.codec.findData("h264")))
+        self.quality.setCurrentIndex(max(0, self.quality.findData(17)))
+        if kind in ("tiktok", "reels"):
+            self.fps.setCurrentIndex(max(0, self.fps.findData("60" if kind == "tiktok" else "30")))
+            if self.layout_cb.currentData() == "landscape":
+                self.layout_cb.setCurrentIndex(max(0, self.layout_cb.findData("vertical_blur")))
+            msg = ("تيك توك: عمودي 9:16، H.264، 60 فريم. التطبيق يعرض لين 1080p، فأي دقة أعلى بتنضغط."
+                   if kind == "tiktok" else
+                   "ريلز: عمودي 9:16، H.264، 30 فريم (إنستقرام يضغط الـ 60 لـ 30 غالبًا). "
+                   "خلّه أقل من 3 دقايق عشان يوصل لناس ما يتابعونك.")
+        else:
+            self.fps.setCurrentIndex(max(0, self.fps.findData("60")))
+            self.layout_cb.setCurrentIndex(max(0, self.layout_cb.findData("landscape")))
+            self.res_cb.setCurrentIndex(max(0, self.res_cb.findData("1440")))
+            msg = "يوتيوب: عرضي 16:9، 1440p — يوتيوب يعطي جودة أعلى (VP9) للمقاطع اللي فوق 1080p."
+        self.preset_msg.setText("✓ " + msg)
+        self.preset_msg.show()
+        self._update_summary()
 
     # ---------------- bottom / export ----------------
     def _bottom_bar(self):
@@ -5178,6 +6252,12 @@ class MainWindow(QMainWindow):
         self.export_btn.clicked.connect(self.start_export)
         self.export_btn.setEnabled(False)
         glow(self.export_btn, ACCENT, 36, 170)
+        self.publish_btn = QPushButton("📤  انشره")
+        self.publish_btn.setObjectName("Accent")
+        self.publish_btn.setToolTip("افحص المقطع وانشره على تيك توك وإنستقرام")
+        self.publish_btn.clicked.connect(lambda: self.set_page(6))
+        self.publish_btn.hide()
+        lay.addWidget(self.publish_btn)
         lay.addWidget(self.open_btn)
         lay.addWidget(self.cancel_btn)
         lay.addWidget(self.export_btn)
@@ -5298,6 +6378,8 @@ class MainWindow(QMainWindow):
             self.pbar.setValue(1.0)
         self.status.setText(f"خلصنا ✅  تم تصدير {ok} من {total}" if ok else "ما تم تصدير شي")
         QApplication.alert(self)
+        if ok:
+            self.publish_btn.show()
 
     def cancel_export(self):
         if self.export_worker:
@@ -5360,10 +6442,10 @@ _AVATAR = None
 
 
 def make_logo(size=64) -> QPixmap:
-    """VIBORY avatar (avatar.png next to the app); falls back to a drawn red smiley."""
+    """NOVA logo (logo.png next to the app); falls back to a drawn sparkle."""
     global _AVATAR
     if _AVATAR is None:
-        path = E.base_dir() / "avatar.png"
+        path = E.base_dir() / "logo.png"
         _AVATAR = QPixmap(str(path)) if path.exists() else QPixmap()
     if not _AVATAR.isNull():
         return _AVATAR.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -5372,7 +6454,7 @@ def make_logo(size=64) -> QPixmap:
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
     p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#0B0B0D"))
+    p.setBrush(QColor("#070D19"))
     p.drawEllipse(QRectF(0, 0, size, size))
     pen = QPen(QColor(ACCENT), size * 0.08)
     pen.setCapStyle(Qt.RoundCap)
@@ -5390,7 +6472,7 @@ def main():
     if os.name == "nt":
         try:
             import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VIBORY.Studio")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NOVA.Studio")
         except Exception:  # noqa
             pass
     app = QApplication(sys.argv)
@@ -5399,8 +6481,8 @@ def main():
     app.setOrganizationName("Saql")
     app.setLayoutDirection(Qt.RightToLeft)
     app.setStyle("Fusion")
-    app.setFont(QFont("Segoe UI", 10))
     load_fonts()
+    app.setFont(QFont(UI_FONT if UI_FONT in BUNDLED_FONTS else "Segoe UI", 10))
     app.setStyleSheet(QSS)
     ico = QIcon()
     for s in (16, 32, 48, 64, 128, 256):

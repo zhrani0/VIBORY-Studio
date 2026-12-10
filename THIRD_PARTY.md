@@ -1,6 +1,6 @@
 # Third-party software / مكونات من أطراف ثانية
 
-VIBORY Studio ships with these open-source components. Their licenses apply to them.
+NOVA Studio ships with these open-source components. Their licenses apply to them.
 
 | Component | Use | License | Source |
 |---|---|---|---|
@@ -9,7 +9,8 @@ VIBORY Studio ships with these open-source components. Their licenses apply to t
 | OpenCV | facecam detection | Apache 2.0 | https://opencv.org |
 | faster-whisper / CTranslate2 | auto captions | MIT | https://github.com/SYSTRAN/faster-whisper |
 | Whisper models (downloaded on first use) | speech recognition | MIT | https://github.com/openai/whisper |
-| Arabic fonts (Google Fonts) | text & captions | SIL Open Font License 1.1 | https://fonts.google.com — licenses in `fonts/licenses` |
+| Arabic & Latin fonts (Google Fonts) | text & captions | SIL Open Font License 1.1 / Apache 2.0 | https://fonts.google.com — licenses in `fonts/licenses` |
+| yt-dlp (downloaded on first use) | downloading your clips | Unlicense | https://github.com/yt-dlp/yt-dlp |
 | NumPy | math | BSD | https://numpy.org |
 
 FFmpeg is distributed as a separate program (`ffmpeg/bin`). Its full source code is available from the links above.

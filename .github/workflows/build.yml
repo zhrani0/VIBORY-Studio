@@ -39,17 +39,18 @@ jobs:
           pyinstaller --noconfirm --clean --windowed
           --collect-data cv2 --collect-all faster_whisper --collect-all ctranslate2
           --collect-all onnxruntime --collect-all tokenizers
-          --name VIBORYStudio --icon icon.ico app.py
+          --exclude-module yt_dlp
+          --name NovaStudio --icon icon.ico app.py
 
       - name: Add FFmpeg, fonts, filters and assets
         shell: pwsh
         run: |
-          $out = 'dist/VIBORYStudio'
+          $out = 'dist/NovaStudio'
           Copy-Item luts   "$out/luts"   -Recurse
           Copy-Item fonts  "$out/fonts"  -Recurse
           Copy-Item ffmpeg "$out/ffmpeg" -Recurse
-          Copy-Item avatar.png, README_AR.txt, THIRD_PARTY.md $out
-          Compress-Archive -Path $out -DestinationPath VIBORYStudio-Windows.zip -CompressionLevel Optimal
+          Copy-Item logo.png, README_AR.txt, THIRD_PARTY.md $out
+          Compress-Archive -Path $out -DestinationPath NovaStudio-Windows.zip -CompressionLevel Optimal
 
       - name: Build the installer (Inno Setup)
         shell: pwsh
@@ -62,15 +63,15 @@ jobs:
       - name: Keep the files on the Actions page too
         uses: actions/upload-artifact@v4
         with:
-          name: VIBORYStudio-Windows
+          name: NovaStudio-Windows
           path: |
-            Output/VIBORYStudio-Setup.exe
-            VIBORYStudio-Windows.zip
+            Output/NovaStudio-Setup.exe
+            NovaStudio-Windows.zip
 
       - name: Attach to the Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            Output/VIBORYStudio-Setup.exe
-            VIBORYStudio-Windows.zip
+            Output/NovaStudio-Setup.exe
+            NovaStudio-Windows.zip

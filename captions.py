@@ -1,5 +1,5 @@
 """
-VIBORY Studio - auto captions: speech -> words with timestamps (faster-whisper,
+NOVA Studio - auto captions: speech -> words with timestamps (faster-whisper,
 runs on your PC, Arabic + English) -> short caption lines. Drawing is done by the app (Qt).
 """
 from __future__ import annotations

@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title VIBORY Studio - Setup
+title NOVA Studio - Setup
 
 rem ---------- find a real Python ----------
 set "PY="
@@ -25,12 +25,12 @@ echo [1/3] Creating environment...
 if errorlevel 1 goto :fail
 
 :have_venv
-if exist ".venv\deps_v3.txt" goto :have_deps
+if exist ".venv\deps_v4.txt" goto :have_deps
 echo [2/3] Installing interface library - one time only...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
-echo ok> ".venv\deps_v3.txt"
+echo ok> ".venv\deps_v4.txt"
 
 :have_deps
 rem ---------- FFmpeg ----------

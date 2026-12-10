@@ -220,8 +220,12 @@ class Settings:
     # audio: volume per track (index = OBS track order). Missing -> 100%. 0 = muted
     audio_vols: list = field(default_factory=list)
     # montage
-    transition: str = "none"        # none | fade | fadewhite | zoomin | slideleft | circleopen
+    transition: str = "none"        # a key of TRANSITION_NAMES ("random" = a different one per cut)
     transition_dur: float = 0.35
+    # fade the whole video in / out (seconds; 0 = off)
+    fade_in: float = 0.0
+    fade_out: float = 0.0
+    fade_color: str = "black"       # black | white
     # background music
     music: str = ""                 # file name in /music
     music_vol: float = 0.35
@@ -545,7 +549,7 @@ def _stream_layout(g: _Graph, src: str, s: Settings, info: MediaInfo, W: int, H:
         return c3
     Hc = _even(Wc * CH / CW)
     cam = g.add(cam, f"scale={Wc}:{Hc}:flags=lanczos,setsar=1")
-    border = {"white": "white", "black": "black", "accent": "0xE5101E"}.get(s.cam_border)
+    border = {"white": "white", "black": "black", "accent": "0x38BDF8"}.get(s.cam_border)
     if border:
         th = max(4, Wc // 90)
         cam = g.add(cam, f"drawbox=x=0:y=0:w=iw:h=ih:color={border}:t={th}")
@@ -852,6 +856,9 @@ def export_command(src: str, dst: str, s: Settings, info: MediaInfo,
     if _cap_ok(s):
         graph = caption_chain(s, graph, cmd.count("-i"))
         cmd += caption_input_args(s)
+    has_a = "[aout]" in " ".join(maps)
+    graph, vl, al = _fade_tail(s, graph, length, has_a)
+    maps = [m.replace("[vout]", f"[{vl}]").replace("[aout]", f"[{al}]") for m in maps]
     cmd += ["-filter_complex", graph, *maps]
     cmd += encoder_args(s.codec, int(s.quality), use_gpu)
     cmd += [*_video_tail_args(), "-progress", "pipe:1", dst]
@@ -923,7 +930,44 @@ def live_clip_command(src: str, dst: str, t: float, dur: float, s: Settings,
 # --------------------------------------------------------------------------
 # Montage: many cuts from many clips -> one video
 # --------------------------------------------------------------------------
-TRANSITIONS = ["none", "fade", "fadewhite", "zoomin", "slideleft", "circleopen"]
+TRANSITION_NAMES = [
+    ("none", "✂️ قص مباشر"), ("random", "🎲 عشوائي (كل قصة غير)"),
+    ("fade", "🌫️ تلاشي"), ("fadeblack", "⬛ تلاشي للأسود"), ("fadewhite", "⚪ فلاش أبيض"),
+    ("dissolve", "✨ ذوبان"), ("fadegrays", "🩶 تلاشي رمادي"), ("hblur", "💨 بلور سريع"),
+    ("zoomin", "🔍 زووم"), ("pixelize", "👾 بكسلة"), ("radial", "🕐 دوران"),
+    ("circleopen", "⭕ دائرة تنفتح"), ("circleclose", "🔘 دائرة تنقفل"),
+    ("slideleft", "⬅️ سحب يسار"), ("slideright", "➡️ سحب يمين"), ("slideup", "⬆️ سحب فوق"),
+    ("slidedown", "⬇️ سحب تحت"), ("smoothleft", "🌊 انسياب يسار"), ("smoothright", "🌊 انسياب يمين"),
+    ("wipeleft", "🧹 مسح يسار"), ("wiperight", "🧹 مسح يمين"), ("coverleft", "📥 تغطية يسار"),
+    ("revealright", "📤 كشف يمين"), ("squeezeh", "↔️ عصر أفقي"), ("squeezev", "↕️ عصر عمودي"),
+    ("vertopen", "🚪 باب ينفتح"), ("horzopen", "🎬 ستارة"), ("diagtl", "↖️ قطري"),
+    ("hlslice", "🔪 شرائح"), ("hlwind", "🌪️ رياح"), ("distance", "🌀 تموّج"),
+]
+TRANSITIONS = [k for k, _ in TRANSITION_NAMES]
+_RANDOM_POOL = ["fade", "fadewhite", "zoomin", "slideleft", "slideright", "circleopen", "dissolve",
+                "smoothleft", "smoothright", "pixelize", "radial", "squeezeh", "hblur", "coverleft"]
+
+
+def _fade_tail(s: "Settings", graph: str, total: float, has_audio: bool) -> tuple[str, str, str]:
+    """Optional fade-in/out of the whole output. Returns (graph, video_label, audio_label)."""
+    fi, fo = max(0.0, float(s.fade_in or 0)), max(0.0, float(s.fade_out or 0))
+    if total > 0:
+        fi, fo = min(fi, total / 2), min(fo, total / 2)
+    if fi < 0.05 and fo < 0.05:
+        return graph, "vout", "aout"
+    col = "white" if s.fade_color == "white" else "black"
+    vf, af = [], []
+    if fi >= 0.05:
+        vf.append(f"fade=t=in:st=0:d={_f(fi)}:color={col}")
+        af.append(f"afade=t=in:st=0:d={_f(fi)}")
+    if fo >= 0.05:
+        st = max(0.0, total - fo)
+        vf.append(f"fade=t=out:st={_f(st)}:d={_f(fo)}:color={col}")
+        af.append(f"afade=t=out:st={_f(st)}:d={_f(fo)}")
+    graph += f";[vout]{','.join(vf)}[vfade]"
+    if has_audio:
+        graph += f";[aout]{','.join(af)}[afade]"
+    return graph, "vfade", ("afade" if has_audio else "aout")
 
 
 SLOW_SPEED = 0.5
@@ -1062,7 +1106,8 @@ def montage_command(segments: list[dict], s: Settings, dst: str,
         for i in range(1, n):
             off = acc - td
             vo, ao = ("vout", "amain") if i == n - 1 else (f"xv{i}", f"xa{i}")
-            parts.append(f"[{vprev}][v{i}]xfade=transition={s.transition}:duration={_f(td)}:"
+            tr = _RANDOM_POOL[(i * 7 + n) % len(_RANDOM_POOL)] if s.transition == "random" else s.transition
+            parts.append(f"[{vprev}][v{i}]xfade=transition={tr}:duration={_f(td)}:"
                          f"offset={_f(off)}[{vo}]")
             parts.append(f"[{aprev}][a{i}]acrossfade=d={_f(td)}[{ao}]")
             vprev, aprev, acc = vo, ao, acc + durs[i] - td
@@ -1085,8 +1130,8 @@ def montage_command(segments: list[dict], s: Settings, dst: str,
     if _cap_ok(s):
         graph = caption_chain(s, graph, cmd.count("-i"))
         cmd += caption_input_args(s)
-    parts = [graph]
-    cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", "-map", "[aout]",
+    graph, vl, al = _fade_tail(s, graph, total, True)
+    cmd += ["-filter_complex", graph, "-map", f"[{vl}]", "-map", f"[{al}]",
             "-c:a", "aac", "-b:a", f"{s.audio_kbps}k", "-ar", "48000"]
     cmd += encoder_args(s.codec, int(s.quality), use_gpu)
     cmd += [*_video_tail_args(), "-progress", "pipe:1", dst]
@@ -1097,10 +1142,10 @@ def montage_path(s: Settings, first_src: str) -> str:
     folder = Path(s.output_dir) if s.output_dir else Path(first_src).parent
     folder.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M")
-    out = folder / f"VIBORY_Montage_{stamp}.mp4"
+    out = folder / f"NOVA_Montage_{stamp}.mp4"
     i = 2
     while out.exists():
-        out = folder / f"VIBORY_Montage_{stamp}_{i}.mp4"
+        out = folder / f"NOVA_Montage_{stamp}_{i}.mp4"
         i += 1
     return str(out)
 
@@ -1117,10 +1162,10 @@ def output_path(src: str, s: Settings, ext: str = ".mp4") -> str:
     tag = {"landscape": "Enhanced", "vertical_blur": "TikTok", "vertical_crop": "TikTok",
            "vertical_facecam": "TikTok_Cam", "vertical_stream": "TikTok_Stream",
            "vertical_game": "TikTok_Game"}.get(s.layout, "HQ")
-    out = folder / f"{p.stem}_VIBORY_{tag}{ext}"
+    out = folder / f"{p.stem}_NOVA_{tag}{ext}"
     i = 2
     while out.exists():
-        out = folder / f"{p.stem}_VIBORY_{tag}_{i}{ext}"
+        out = folder / f"{p.stem}_NOVA_{tag}_{i}{ext}"
         i += 1
     return str(out)
 
