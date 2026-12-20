@@ -214,6 +214,10 @@ class Settings:
     cam_w: float = 0.50             # facecam width share of the frame
     cam_x: float = 0.50             # facecam horizontal centre
     cam_y: float = 0.09             # facecam top edge
+    rs_preset: str = ""             # ReShade-style look ("" = off)
+    rs_strength: float = 1.0
+    game_box: list = field(default_factory=lambda: [0.0, 0.34, 1.0, 0.42])  # custom layout: x, y, w, h (0..1)
+    custom_cam: bool = True         # custom layout: show the facecam
     cam_border: str = "none"        # none | white | black | accent
     cam_overlay: str = ""           # PNG frame file name in /overlays
     cam_overlay_size: list = field(default_factory=lambda: [0, 0])
@@ -439,6 +443,69 @@ def _realism(g: _Graph, cur: str, r: float, w: int, h: int) -> str:
     return cur
 
 
+# ReShade-style looks: (detail, clarity, hdr, bloom, vignette, grain, chroma, sat, grade)
+RESHADE_PRESETS = {
+    "clean":     dict(detail=0.55, clarity=0.45, hdr=0.30, bloom=0.10, vignette=0.0, grain=0, chroma=0, sat=1.06, grade=""),
+    "hdr":       dict(detail=0.50, clarity=0.55, hdr=0.85, bloom=0.25, vignette=0.15, grain=0, chroma=0, sat=1.10, grade=""),
+    "cinematic": dict(detail=0.35, clarity=0.40, hdr=0.45, bloom=0.45, vignette=0.45, grain=3, chroma=1.2, sat=0.98,
+                      grade="teal"),
+    "pro":       dict(detail=0.85, clarity=0.60, hdr=0.25, bloom=0.0, vignette=0.0, grain=0, chroma=0, sat=1.22, grade=""),
+    "dream":     dict(detail=0.20, clarity=0.15, hdr=0.35, bloom=0.80, vignette=0.30, grain=2, chroma=0.6, sat=1.08,
+                      grade="warm"),
+}
+RESHADE_NAMES = [("", "بدون"), ("clean", "واقعي نظيف"), ("hdr", "HDR قوي"), ("cinematic", "سينمائي"),
+                 ("pro", "تنافسي حاد"), ("dream", "توهج حالم")]
+
+
+def _reshade(g: _Graph, cur: str, preset: str, k: float, w: int, h: int) -> str:
+    """Post-process 'ReShade' style on recorded gameplay: CAS detail, clarity, FakeHDR local tonemap,
+    bloom, chromatic aberration, grade, vignette and grain."""
+    P = RESHADE_PRESETS.get(preset)
+    if not P:
+        return cur
+    k = min(1.5, max(0.0, k))
+    qw, qh = _even(w / 4), _even(h / 4)
+    if P["hdr"] > 0:          # FakeHDR: local tonemapping against a wide blur + lifted shadows / rolled highlights
+        a, b, bl, o = g.label("ha"), g.label("hb"), g.label("hbl"), g.label("ho")
+        cur = g.add(cur, "format=gbrp")
+        g.raw(f"[{cur}]split[{a}][{b}]")
+        g.raw(f"[{b}]scale={qw}:{qh}:flags=bilinear,gblur=sigma=10,scale={w}:{h}:flags=bicubic[{bl}]")
+        amt = _f(0.9 * P["hdr"] * k)
+        g.raw(f"[{a}][{bl}]blend=all_expr='clip(A+(A-B)*{amt},0,255)'[{o}]")
+        d = 0.05 * P["hdr"] * k        # filmic S-curve: deeper blacks, brighter mids/highs, no clipping
+        cur = g.add(o, f"curves=all='0/0 0.18/{_f(0.18 - d)} 0.5/{_f(0.5 + d * 0.3)} 0.82/{_f(0.82 + d)} 1/1'")
+    if P["clarity"] > 0:
+        cur = g.add(cur, f"unsharp=lx=13:ly=13:la={_f(0.7 * P['clarity'] * k)}:cx=5:cy=5:ca=0")
+    if P["bloom"] > 0:
+        cur = g.add(cur, "format=gbrp")
+        a, b, bl, o = g.label("ba"), g.label("bb"), g.label("bbl"), g.label("bo")
+        g.raw(f"[{cur}]split[{a}][{b}]")
+        g.raw(f"[{b}]scale={qw}:{qh}:flags=bilinear,curves=all='0/0 0.65/0 1/1',"
+              f"gblur=sigma=9,scale={w}:{h}:flags=bicubic[{bl}]")
+        g.raw(f"[{a}][{bl}]blend=all_mode=screen:all_opacity={_f(min(1.0, 0.6 * P['bloom'] * k))}[{o}]")
+        cur = o
+    grade = P["grade"]
+    if grade == "teal":
+        t = 0.06 * k
+        cur = g.add(cur, f"colorbalance=rs={_f(-t)}:bs={_f(t)}:rh={_f(t)}:bh={_f(-t * 0.8)}")
+    elif grade == "warm":
+        t = 0.05 * k
+        cur = g.add(cur, f"colorbalance=rm={_f(t)}:bm={_f(-t)}:rh={_f(t * 0.6)}")
+    sat = 1 + (P["sat"] - 1) * k
+    if abs(sat - 1) > 0.005:
+        cur = g.add(cur, f"eq=saturation={_f(sat)}")
+    if P["chroma"] > 0:
+        px = max(1, int(round(P["chroma"] * k * w / 1920)))
+        cur = g.add(cur, f"rgbashift=rh=-{px}:bh={px}")
+    if P["detail"] > 0:
+        cur = g.add(cur, f"cas=strength={_f(min(1.0, P['detail'] * k))}")
+    if P["vignette"] > 0:
+        cur = g.add(cur, f"vignette=angle={_f(0.1 + 0.4 * P['vignette'] * k)}")
+    if P["grain"] > 0:
+        cur = g.add(cur, f"noise=alls={max(1, int(P['grain'] * k))}:allf=t")
+    return cur
+
+
 def _enhance(g: _Graph, inp: str, s: Settings, lut: str, lut_strength: float,
              color: bool = True, w: int = 1920, h: int = 1080) -> str:
     cur = inp
@@ -476,6 +543,8 @@ def _enhance(g: _Graph, inp: str, s: Settings, lut: str, lut_strength: float,
             cur = g.add(cur, f"vibrance=intensity={_f(s.vibrance)}")
         if s.realism > 0.001:
             cur = _realism(g, cur, s.realism, w, h)
+        if s.rs_preset and s.rs_strength > 0.001:
+            cur = _reshade(g, cur, s.rs_preset, s.rs_strength, w, h)
     if s.sharpen > 0.001:
         cur = g.add(cur, f"cas=strength={_f(min(1.0, s.sharpen))}")
     return cur
@@ -522,7 +591,7 @@ def _blur_bg(g: _Graph, inp: str, W: int, H: int) -> str:
 
 
 def uses_overlay(s: Settings, layout: str | None = None) -> bool:
-    return ((layout or s.layout) == "vertical_stream" and overlay_exists(s.cam_overlay)
+    return ((layout or s.layout) in ("vertical_stream", "vertical_custom") and overlay_exists(s.cam_overlay)
             and bool(s.cam_overlay_size) and s.cam_overlay_size[0] > 0)
 
 
@@ -535,8 +604,17 @@ def overlay_input_args(s: Settings) -> list[str]:
     return [*dec, "-stream_loop", "-1", "-i", path]
 
 
+def custom_game_box(s) -> tuple:
+    try:
+        x, y, w, h = [float(v) for v in (s.game_box or [])][:4]
+    except (TypeError, ValueError):
+        x, y, w, h = 0.0, 0.34, 1.0, 0.42
+    w, h = min(1.0, max(0.1, w)), min(1.0, max(0.06, h))
+    return min(1 - w, max(0.0, x)), min(1 - h, max(0.0, y)), w, h
+
+
 def _stream_layout(g: _Graph, src: str, s: Settings, info: MediaInfo, W: int, H: int,
-                   ov_label: str = "1:v", with_cam: bool = True) -> str:
+                   ov_label: str = "1:v", with_cam: bool = True, custom: bool = False) -> str:
     """Blurred background, gameplay band, and the facecam floating on top
     (with the streamer's own frame: either cropped from the recording or a PNG overlay)."""
     ssg, ssf, ssb, ssm = g.fx("ssg"), g.fx("ssf"), g.fx("ssb"), g.fx("ssm")
@@ -548,20 +626,27 @@ def _stream_layout(g: _Graph, src: str, s: Settings, info: MediaInfo, W: int, H:
     g.raw(f"[{base}]split[{ssb}][{ssm}]")
     bg = _blur_bg(g, ssb, W, H)
 
-    # gameplay band
-    GH = _even(H * min(0.95, max(0.3, s.game_h)))
+    # gameplay band (custom: a free box anywhere on the frame)
+    if custom:
+        bx, by, bw, bh = custom_game_box(s)
+        GW, GH = _even(W * bw), _even(H * bh)
+        gx, gy = int(W * bx), int(H * by)
+    else:
+        GW, GH = W, _even(H * min(0.95, max(0.3, s.game_h)))
+        gx, gy = 0, int(min(H - GH, max(0, s.game_y * H - GH / 2)))
     zoom = min(2.5, max(1.0, s.game_zoom))
-    cw = min(info.width, info.height * W / GH) / zoom
-    ch = cw * GH / W
+    cw = min(info.width, info.height * GW / GH) / zoom
+    ch = cw * GH / GW
+    if ch > info.height:
+        ch, cw = info.height, info.height * GW / GH
     cw, ch = _even(min(info.width, cw)), _even(min(info.height, ch))
     cx = int((info.width - cw) * min(1, max(0, s.crop_center)))
     cy = int((info.height - ch) / 2)
-    game = g.add(ssm, f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{GH}:flags=lanczos,setsar=1")
-    gy = int(min(H - GH, max(0, s.game_y * H - GH / 2)))
+    game = g.add(ssm, f"crop={cw}:{ch}:{cx}:{cy},scale={GW}:{GH}:flags=lanczos,setsar=1")
     cur = g.label("sg")
-    g.raw(f"[{bg}][{game}]overlay=0:{gy}[{cur}]")
+    g.raw(f"[{bg}][{game}]overlay={gx}:{gy}[{cur}]")
 
-    if not with_cam:
+    if not with_cam or (custom and not s.custom_cam):
         return cur
 
     # facecam
@@ -654,6 +739,9 @@ def build_graph(s: Settings, info: MediaInfo, layout: str | None = None,
 
     elif layout == "vertical_stream":
         cur = _stream_layout(g, src, s, info, W, H, ov_label)
+
+    elif layout == "vertical_custom":
+        cur = _stream_layout(g, src, s, info, W, H, ov_label, custom=True)
 
     else:  # vertical_blur
         cur = _base(g, src, s, info)
@@ -1369,7 +1457,7 @@ def output_path(src: str, s: Settings, ext: str = ".mp4") -> str:
     folder = Path(s.output_dir) if s.output_dir else p.parent
     folder.mkdir(parents=True, exist_ok=True)
     tag = {"landscape": "Enhanced", "vertical_blur": "TikTok", "vertical_crop": "TikTok",
-           "vertical_facecam": "TikTok_Cam", "vertical_stream": "TikTok_Stream",
+           "vertical_facecam": "TikTok_Cam", "vertical_stream": "TikTok_Stream", "vertical_custom": "TikTok_Custom",
            "vertical_game": "TikTok_Game"}.get(s.layout, "HQ")
     out = folder / f"{p.stem}_NOVA_{tag}{ext}"
     i = 2

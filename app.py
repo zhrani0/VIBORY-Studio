@@ -55,7 +55,7 @@ except Exception:  # noqa
 APP_NAME = "NOVA Studio"
 APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "2.0"
+VERSION = "2.1"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
@@ -265,6 +265,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import QByteArray
 
 ICON_PATHS = {
+    "gamepad": '<path d="M7 9h10a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2L14 14h-4l-1.8 2A3 3 0 0 1 3 14v-1a4 4 0 0 1 4-4z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.5" cy="12" r=".6" fill="currentColor"/><circle cx="17.5" cy="13.5" r=".6" fill="currentColor"/>',
     "home": '<path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
     "slow": '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2"/><path d="M10 3h4"/>',
     "zoom": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>',
@@ -317,6 +318,7 @@ ICON_PATHS = {
     "intro": '<path d="M4 5h16v14H4z"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
 }
 EMOJI_ICON = {
+    "🎮": "gamepad",
     "✂️": "cut", "⚡": "bolt", "🎨": "palette", "🎥": "camera", "🌈": "style", "🔊": "sound", "🎵": "music",
     "✨": "sparkle", "🔎": "search", "📐": "layout", "🚀": "export", "📦": "package", "🎬": "film",
     "⌨️": "keyboard", "✍️": "text", "🎙️": "mic", "📝": "lines", "💬": "chat", "📱": "phone",
@@ -1719,6 +1721,256 @@ class SlowMoDialog(QDialog):
     def _ok(self):
         self.accept()
 
+
+
+class LayoutCanvas(QWidget):
+    """Custom layout designer: drag / resize the gameplay box and the facecam on a 9:16 frame."""
+    changed = Signal()
+    SNAP = 0.018
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(300, 420)
+        self.setMouseTracking(True)
+        self.setLayoutDirection(Qt.LeftToRight)
+        self.src = None            # QImage of the clip frame
+        self.bg = None
+        self.face = [0.7, 0.05, 0.28, 0.28]
+        self.ov = None             # QImage of the streamer's frame (PNG/WEBM)
+        self.hole = [0, 0, 1, 1]
+        self.zoom, self.center = 1.0, 0.5
+        self.game = [0.0, 0.34, 1.0, 0.42]
+        self.cam = [0.5, 0.06, 0.5]     # centre x, top y, width (fractions of the frame)
+        self.cam_on = True
+        self.sel = "cam"
+        self.drag = None
+        self.guides = []
+
+    # ---- data
+    def set_source(self, img, face, ov=None, hole=None, zoom=1.0, center=0.5):
+        self.src = img if img is not None and not img.isNull() else None
+        self.face = list(face or self.face)
+        self.ov = ov if ov is not None and not ov.isNull() else None
+        self.hole = list(hole) if hole and len(hole) == 4 else [0, 0, 1, 1]
+        self.zoom, self.center = zoom, center
+        self.bg = None
+        if self.src is not None:
+            small = self.src.scaled(27, 48, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            self.bg = small.scaled(540, 960, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        self.update()
+
+    def cam_aspect(self):
+        """height / width of the cam box (frame units are 1080 x 1920)."""
+        if self.ov is not None:
+            return self.ov.height() / max(1, self.ov.width())
+        if self.src is not None:
+            fw, fh = self.face[2] * self.src.width(), self.face[3] * self.src.height()
+            return fh / max(1.0, fw)
+        return 0.75
+
+    def _cam_rect_n(self):
+        cx, top, w = self.cam
+        h = w * self.cam_aspect() * 1080 / 1920
+        x = min(1 - w, max(0.0, cx - w / 2))
+        y = min(1 - h, max(0.0, top))
+        return [x, y, w, h]
+
+    # ---- geometry
+    def _frame(self):
+        H = self.height() - 16
+        W = H * 9 / 16
+        if W > self.width() - 16:
+            W = self.width() - 16
+            H = W * 16 / 9
+        return QRectF((self.width() - W) / 2, (self.height() - H) / 2, W, H)
+
+    def _to_px(self, n):
+        f = self._frame()
+        return QRectF(f.left() + n[0] * f.width(), f.top() + n[1] * f.height(), n[2] * f.width(), n[3] * f.height())
+
+    def _src_crop(self, aspect_wh):
+        """Rect of the source to show in a box of aspect w/h (same math as the engine)."""
+        iw, ih = self.src.width(), self.src.height()
+        cw = min(iw, ih * aspect_wh) / max(1.0, self.zoom)
+        ch = cw / aspect_wh
+        if ch > ih:
+            ch, cw = ih, ih * aspect_wh
+        cx = (iw - cw) * min(1, max(0, self.center))
+        return QRectF(cx, (ih - ch) / 2, cw, ch)
+
+    # ---- painting
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        f = self._frame()
+        clip = QPainterPath()
+        clip.addRoundedRect(f, 14, 14)
+        p.save()
+        p.setClipPath(clip)
+        if self.bg is not None:
+            p.drawImage(f, self.bg)
+            p.fillRect(f, QColor(0, 0, 0, 70))
+        else:
+            p.fillRect(f, QColor("#0B1C2E"))
+        g = self._to_px(self.game)
+        if self.src is not None:
+            p.drawImage(g, self.src, self._src_crop((self.game[2] * 1080) / max(1, self.game[3] * 1920)))
+        else:
+            p.fillRect(g, QColor(56, 189, 248, 60))
+        if self.cam_on:
+            c = self._to_px(self._cam_rect_n())
+            if self.src is not None:
+                fr = QRectF(self.face[0] * self.src.width(), self.face[1] * self.src.height(),
+                            self.face[2] * self.src.width(), self.face[3] * self.src.height())
+                if self.ov is not None:
+                    hx, hy, hw, hh = self.hole
+                    hr = QRectF(c.left() + c.width() * hx, c.top() + c.height() * hy, c.width() * hw, c.height() * hh)
+                    # cover-crop the face into the hole
+                    a = hr.width() / max(1, hr.height())
+                    if fr.width() / max(1, fr.height()) > a:
+                        nw = fr.height() * a
+                        fr = QRectF(fr.center().x() - nw / 2, fr.top(), nw, fr.height())
+                    else:
+                        nh = fr.width() / a
+                        fr = QRectF(fr.left(), fr.center().y() - nh / 2, fr.width(), nh)
+                    p.drawImage(hr, self.src, fr)
+                    p.drawImage(c, self.ov)
+                else:
+                    p.drawImage(c, self.src, fr)
+            else:
+                p.fillRect(c, QColor(155, 227, 255, 80))
+        p.restore()
+        # guides
+        p.setPen(QPen(QColor(BAD), 1, Qt.DashLine))
+        for kind, v in self.guides:
+            if kind == "x":
+                x = f.left() + v * f.width()
+                p.drawLine(QPointF(x, f.top()), QPointF(x, f.bottom()))
+            else:
+                y = f.top() + v * f.height()
+                p.drawLine(QPointF(f.left(), y), QPointF(f.right(), y))
+        # outlines + handles
+        items = [("game", g, "اللعب")] + ([("cam", self._to_px(self._cam_rect_n()), "الكام")] if self.cam_on else [])
+        for key, r, lab in items:
+            on = key == self.sel
+            p.setPen(QPen(QColor(ACCENT2 if on else "#FFFFFF"), 2 if on else 1, Qt.SolidLine if on else Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRect(r)
+            tag = QRectF(r.left() + 6, r.top() + 6, 54, 20)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(ACCENT if on else "#1E3A55"))
+            p.drawRoundedRect(tag, 6, 6)
+            p.setPen(QColor(INK if on else "#FFFFFF"))
+            p.drawText(tag, Qt.AlignCenter, lab)
+            if on:
+                for pt in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()):
+                    p.setPen(QPen(QColor(INK), 1.5))
+                    p.setBrush(QColor("#FFFFFF"))
+                    p.drawEllipse(pt, 6.5, 6.5)
+        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(f, 14, 14)
+
+    # ---- interaction
+    def _rects(self):
+        out = []
+        if self.cam_on:
+            out.append(("cam", self._to_px(self._cam_rect_n())))
+        out.append(("game", self._to_px(self.game)))
+        return out
+
+    def _hit(self, pos):
+        for key, r in sorted(self._rects(), key=lambda kr: kr[0] != self.sel):
+            for corner, pt in (("tl", r.topLeft()), ("tr", r.topRight()), ("bl", r.bottomLeft()), ("br", r.bottomRight())):
+                if (pt - pos).manhattanLength() < 14:
+                    return key, corner
+        for key, r in self._rects():
+            if r.contains(pos):
+                return key, "move"
+        return None, None
+
+    def mousePressEvent(self, e):
+        key, mode = self._hit(e.position())
+        if not key:
+            return
+        self.sel = key
+        f = self._frame()
+        self.drag = (key, mode, (e.position().x() - f.left()) / f.width(), (e.position().y() - f.top()) / f.height(),
+                     list(self.game), list(self.cam), self._cam_rect_n())
+        self.update()
+
+    def _snap(self, v, targets):
+        for t in targets:
+            if abs(v - t) < self.SNAP:
+                return t, True
+        return v, False
+
+    def mouseMoveEvent(self, e):
+        if not self.drag:
+            key, mode = self._hit(e.position())
+            cur = {None: Qt.ArrowCursor, "move": Qt.SizeAllCursor, "tl": Qt.SizeFDiagCursor, "br": Qt.SizeFDiagCursor,
+                   "tr": Qt.SizeBDiagCursor, "bl": Qt.SizeBDiagCursor}[mode]
+            self.setCursor(cur)
+            return
+        key, mode, mx0, my0, g0, c0, cr0 = self.drag
+        f = self._frame()
+        mx, my = (e.position().x() - f.left()) / f.width(), (e.position().y() - f.top()) / f.height()
+        dx, dy = mx - mx0, my - my0
+        self.guides = []
+        if key == "game":
+            x, y, w, h = g0
+            if mode == "move":
+                x, y = min(1 - w, max(0.0, x + dx)), min(1 - h, max(0.0, y + dy))
+                cx, sx = self._snap(x + w / 2, [0.5])
+                if sx:
+                    x = cx - w / 2
+                    self.guides.append(("x", 0.5))
+                cy, sy = self._snap(y + h / 2, [0.5])
+                if sy:
+                    y = cy - h / 2
+                    self.guides.append(("y", 0.5))
+            else:
+                l, t, r, b = x, y, x + w, y + h
+                if "l" in mode:
+                    l = min(r - 0.1, max(0.0, l + dx))
+                if "r" in mode:
+                    r = max(l + 0.1, min(1.0, r + dx))
+                if "t" in mode:
+                    t = min(b - 0.06, max(0.0, t + dy))
+                if "b" in mode:
+                    b = max(t + 0.06, min(1.0, b + dy))
+                l, _ = self._snap(l, [0.0])
+                r, _ = self._snap(r, [1.0])
+                x, y, w, h = l, t, r - l, b - t
+            self.game = [round(v, 4) for v in (x, y, w, h)]
+        else:
+            x, y, w, h = cr0
+            asp = h / max(1e-6, w)
+            if mode == "move":
+                x, y = min(1 - w, max(0.0, x + dx)), min(1 - h, max(0.0, y + dy))
+                cx, sx = self._snap(x + w / 2, [0.5])
+                if sx:
+                    x = cx - w / 2
+                    self.guides.append(("x", 0.5))
+            else:
+                sign = 1 if "r" in mode else -1
+                nw = min(1.0, max(0.15, w + sign * dx))
+                nh = nw * asp
+                if "l" in mode:
+                    x = x + w - nw
+                if "t" in mode:
+                    y = y + h - nh
+                w, h = nw, nh
+                x, y = min(1 - w, max(0.0, x)), min(1 - h, max(0.0, y))
+            self.cam = [round(x + w / 2, 4), round(y, 4), round(w, 4)]
+        self.changed.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, _):
+        self.drag = None
+        self.guides = []
+        self.update()
 
 
 class FacecamDialog(QDialog):
@@ -4282,7 +4534,7 @@ class MainWindow(QMainWindow):
         sl.setContentsMargins(4, 4, 4, 4)
         sl.setSpacing(2)
         self.view_group = QButtonGroup(self)
-        for i, t in [(3, "✂️  قص"), (0, "قبل / بعد"), (1, "الشكل النهائي"), (2, "●  لايف")]:
+        for i, t in [(3, "✂️  قص"), (4, "✋  صمّم"), (0, "قبل / بعد"), (1, "الشكل النهائي"), (2, "●  لايف")]:
             b = QPushButton(t, objectName="Seg")
             b.setCheckable(True)
             b.setCursor(Qt.PointingHandCursor)
@@ -4307,6 +4559,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.final_view)
         self.stack.addWidget(self._live_widget())
         self.stack.addWidget(self._cut_widget())
+        self.stack.addWidget(self._design_widget())
         self.stack.setCurrentIndex(3)
         lay.addWidget(self.stack, 1)
 
@@ -5208,7 +5461,7 @@ class MainWindow(QMainWindow):
         return w
 
     # ---------------- pages ----------------
-    PAGE_VIEWS = {0: [3, 2], 1: [0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2], 7: [1, 2, 0]}
+    PAGE_VIEWS = {0: [3, 2, 4], 1: [4, 0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2], 7: [4, 1, 2, 0]}
     PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1, 7: 1}
     LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 7: 0}
 
@@ -5341,8 +5594,90 @@ class MainWindow(QMainWindow):
         self._tl_label()
         self.preview_timer.start()
 
+    def _design_widget(self):
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(0, 0, 0, 0)
+        bar = QHBoxLayout()
+        tip = QLabel("✋ اسحب الكام واللعب بالماوس • كبّر وصغّر من الزوايا • الخط الأحمر = بالنص بالضبط",
+                     objectName="Hint")
+        bar.addWidget(tip, 1)
+        self.custom_cam_tg = Toggle("الكام")
+        self.custom_cam_tg.set_now(True)
+        self.custom_cam_tg.toggled.connect(self._design_cam_toggle)
+        bar.addWidget(self.custom_cam_tg)
+        presets = [("كام فوق", [0.0, 0.36, 1.0, 0.48], [0.5, 0.05, 0.56]),
+                   ("كام تحت", [0.0, 0.3, 1.0, 0.42], [0.5, 0.74, 0.5]),
+                   ("كام بالركن", [0.0, 0.0, 1.0, 1.0], [0.8, 0.04, 0.34])]
+        for name, gb, cm in presets:
+            b = QPushButton(name, objectName="Chip")
+            b.setToolTip("نقطة بداية — بعدها عدّل بيدك")
+            b.clicked.connect(lambda _=False, gb=gb, cm=cm: self._design_preset(gb, cm))
+            bar.addWidget(b)
+        lay.addLayout(bar)
+        self.design = LayoutCanvas()
+        self.design.changed.connect(self._design_changed)
+        lay.addWidget(self.design, 1)
+        self.design_btn = self.view_group.button(4)
+        return w
+
+    def _design_preset(self, gb, cm):
+        self.design.game = list(gb)
+        self.design.cam = list(cm)
+        self.design.update()
+        self._design_changed()
+
+    def _design_cam_toggle(self, on):
+        self.design.cam_on = on
+        self.design.update()
+        self.preview_stale = True
+
+    def _design_changed(self):
+        cx, top, cw = self.design.cam
+        self.cam_w.setValue(cw, silent=True)
+        self.cam_x.setValue(cx, silent=True)
+        self.cam_y.setValue(min(0.8, top), silent=True)
+        self.preview_stale = True
+
+    def _design_load(self):
+        d, tt = self.preview_target()
+        self.design.cam = [self.cam_x.value(), self.cam_y.value(), self.cam_w.value()]
+        if not d:
+            self.design.set_source(None, self.facecam_rect)
+            return
+        key = (d["path"], round(tt, 1), self.cam_overlay.get("name"), tuple(self.cam_overlay.get("hole") or []),
+               tuple(self.facecam_rect))
+        if getattr(self, "_design_key", None) == key:
+            self.design.zoom, self.design.center = self.zoom.value(), self.crop_c.value()
+            self.design.update()
+            return
+        self._design_key = key
+        png = os.path.join(self.tmp, "design_src.png")
+        ok, _ = E.run_frame(E.frame_command(d["path"], png, tt, None, d["info"]))
+        ov = None
+        name = self.cam_overlay.get("name")
+        if name:
+            frames = getattr(self, "_ov_frames", None)
+            if frames:
+                ov = QImage(frames[-1])
+            else:
+                path = E.OVERLAY_DIR / name
+                if path.suffix.lower() == ".png":
+                    ov = QImage(str(path))
+                else:
+                    op = os.path.join(self.tmp, "design_ov.png")
+                    if E.overlay_first_frame(name, E.overlay_codec(name), op):
+                        ov = QImage(op)
+        self.design.set_source(QImage(png) if ok else None, self.facecam_rect, ov, self.cam_overlay.get("hole"),
+                               self.zoom.value(), self.crop_c.value())
+
+
     def _set_view(self, i):
+        if i == 4 and self.layout_cb.currentData() != "vertical_custom":
+            i = 1
         self.stack.setCurrentIndex(i)
+        if i == 4:
+            self._design_load()
         if i != 3 and self.cut_player:
             self.cut_player.pause()
         if i == 2:
@@ -5373,6 +5708,10 @@ class MainWindow(QMainWindow):
             self.player.stop()
 
     def schedule_preview(self):
+        if not self._loading and hasattr(self, "design") and self.stack.currentIndex() == 4:
+            self.design.zoom, self.design.center = self.zoom.value(), self.crop_c.value()
+            self.design.update()
+            QTimer.singleShot(0, self._design_load)
         if not self._loading:
             self.preview_timer.start()
             self.schedule_live()
@@ -5655,6 +5994,36 @@ class MainWindow(QMainWindow):
         add_card_reset(f, self.realism.reset)
         lay.addWidget(f)
 
+        # ReShade-style looks
+        f, c = card("🎮", "ريشيد (ReShade)", "دقة وتفاصيل وHDR وتوهج — ستايل ريشيد على مقطعك")
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.rs_group = QButtonGroup(self)
+        self.rs_keys = [k for k, _ in E.RESHADE_NAMES]
+        tips = {"": "بدون ريشيد", "clean": "تفاصيل أوضح وعمق خفيف — يناسب كل شي",
+                "hdr": "ظلال أعمق وإضاءات أقوى وتفاصيل بارزة", "cinematic": "توهج وألوان أفلام وحبيبات",
+                "pro": "حدة عالية وألوان قوية — العدو يبان أوضح", "dream": "توهج ناعم وألوان دافية"}
+        for n, (k, t) in enumerate(E.RESHADE_NAMES):
+            b = QPushButton(t, objectName="Chip")
+            b.setCheckable(True)
+            b.setToolTip(tips.get(k, ""))
+            b.setMinimumHeight(34)
+            self.rs_group.addButton(b, n)
+            grid.addWidget(b, n // 3, n % 3)
+        self.rs_group.button(0).setChecked(True)
+        self.rs_group.idClicked.connect(lambda _: (self._rs_vis(), self.schedule_preview()))
+        c.addLayout(grid)
+        self.rs_str = LabeledSlider("قوة الريشيد", 0, 1.5, 1.0, fmt=pct)
+        c.addWidget(self.rs_str)
+        rh = QLabel("الريشيد الأصلي يشتغل داخل اللعبة وقت اللعب. هنا نسوي نفس الستايل على المقطع بعد التسجيل",
+                    objectName="Hint")
+        rh.setWordWrap(True)
+        c.addWidget(rh)
+        add_card_reset(f, lambda: (self.rs_group.button(0).setChecked(True), self.rs_str.reset(),
+                                   self._rs_vis(), self.schedule_preview()))
+        lay.addWidget(f)
+        self._rs_vis()
+
         # clarity
         f, c = card("🔎", "الوضوح والحدة")
         self.denoise = LabeledSlider("إزالة التشويش", 0, 3, 1, scale=1,
@@ -5672,6 +6041,7 @@ class MainWindow(QMainWindow):
         self.layout_cb = QComboBox()
         for t, v in [("تحسين فقط — نفس شكل المقطع", "landscape"),
                      ("تحويل لعمودي — ستايل الستريم (ضبابي + كام + لعب)", "vertical_stream"),
+                     ("✋ كوستم — حرّك الكام واللعب بيدك", "vertical_custom"),
                      ("تحويل لعمودي — اللعب بالنص وخلفه ضبابي", "vertical_game"),
                      ("تحويل لعمودي — خلفية ضبابية", "vertical_blur"),
                      ("تحويل لعمودي — فيس كام + اللعب", "vertical_facecam"),
@@ -5883,7 +6253,7 @@ class MainWindow(QMainWindow):
         lay.addStretch(1)
 
         for w in (self.lut_str, self.contrast, self.bright, self.sat, self.vib, self.gamma,
-                  self.realism, self.denoise, self.sharp, self.zoom, self.crop_c,
+                  self.realism, self.rs_str, self.denoise, self.sharp, self.zoom, self.crop_c,
                   self.face_ratio, self.face_str, self.face_pad, self.game_h, self.game_y,
                   self.cam_w, self.cam_x, self.cam_y):
             w.changed.connect(self.schedule_preview)
@@ -6154,7 +6524,7 @@ class MainWindow(QMainWindow):
             lines.append(f"✍️ نصوص وشعارات: {len(s.text_layers)}")
         ncap = len(self.cap_lines_ctx()) if s.cap_on else 0
         lines.append(f"💬 كابشن: {ncap} سطر" if ncap else "💬 بدون كابشن")
-        if s.cam_overlay and s.layout == "vertical_stream":
+        if s.cam_overlay and s.layout in ("vertical_stream", "vertical_custom"):
             lines.append(f"🖼️ إطار الكام: {s.cam_overlay}")
         on = [str(i + 1) for i, v in enumerate(s.audio_vols) if v > 0.001]
         lines.append(f"🔊 التراكات: {', '.join(on) if on else 'كلها'}")
@@ -7765,7 +8135,7 @@ class MainWindow(QMainWindow):
                                      "تبي تحددها بنفسك؟ (ترسم مستطيل على مكان الكام)")
             if r == QMessageBox.Yes:
                 QTimer.singleShot(0, self._pick_overlay_hole)
-        if self.layout_cb.currentData() != "vertical_stream":
+        if self.layout_cb.currentData() not in ("vertical_stream", "vertical_custom"):
             self.layout_cb.setCurrentIndex(self.layout_cb.findData("vertical_stream"))
         self._update_visibility()
         self.view_group.button(1).setChecked(True)
@@ -7836,6 +8206,8 @@ class MainWindow(QMainWindow):
             if not self.protect.isChecked() and self.layout_cb.currentData() != "vertical_facecam":
                 self.protect.setChecked(True)
             v = 1 if self.layout_cb.currentData() in ("vertical_stream", "vertical_facecam") else 0
+            if self.layout_cb.currentData() == "vertical_custom":
+                v = 4
             self.view_group.button(v).setChecked(True)
             self._set_view(v)
             self.schedule_preview()
@@ -7899,22 +8271,36 @@ class MainWindow(QMainWindow):
             self.ov_hole_btn.setVisible(bool(self.cam_overlay.get("name")))
         lay = self.layout_cb.currentData()
         self.res_box.setVisible(lay == "landscape")
-        self.zoom.setVisible(lay in ("vertical_blur", "vertical_stream", "vertical_game"))
+        self.zoom.setVisible(lay in ("vertical_blur", "vertical_stream", "vertical_game", "vertical_custom"))
         self.crop_c.setVisible(lay in ("vertical_crop", "vertical_facecam", "vertical_blur", "vertical_game",
-                                       "vertical_stream"))
+                                       "vertical_stream", "vertical_custom"))
         self.face_box.setVisible(lay == "vertical_facecam")
-        self.stream_box.setVisible(lay in ("vertical_stream", "vertical_game"))
-        self.cam_place_box.setVisible(lay == "vertical_stream")
+        custom = lay == "vertical_custom"
+        self.stream_box.setVisible(lay in ("vertical_stream", "vertical_game", "vertical_custom"))
+        self.game_h.setVisible(not custom)
+        self.game_y.setVisible(not custom)
+        self.cam_place_box.setVisible(lay in ("vertical_stream", "vertical_custom"))
+        if hasattr(self, "design_btn"):
+            self.design_btn.setVisible(custom)
+            self.custom_cam_tg.setVisible(custom)
+            if custom and self.stack.currentIndex() != 4 and not getattr(self, "_loading", False):
+                self.view_group.button(4).setChecked(True)
+                self._set_view(4)
+            elif not custom and self.stack.currentIndex() == 4:
+                self.view_group.button(1).setChecked(True)
+                self._set_view(1)
         self.stream_hint.setText(
+            "✋ كوستم: من «صمّم» فوق المعاينة اسحب الكام واللعب بالماوس، وكبّرهم وصغّرهم من الزوايا"
+            if custom else
             "خلفية ضبابية، واللعب بالنص، والكام فوقه بإطارك — الإطار وحجم الكام من قسم «الكام»"
             if lay == "vertical_stream" else
             "اللعب بالنص وفوقه وتحته نسخة ضبابية من اللعبة — تحكم بطول اللعب ومكانه وتكبيره. "
             "وتقدر تكتب اسمك في المساحة الضبابية من بطاقة «النصوص»")
         self.border_box.setVisible(not self.cam_overlay["name"])
         prot = self.protect.isChecked()
-        self.cam_color_box.setVisible(lay in ("vertical_facecam", "vertical_stream") and not prot)
+        self.cam_color_box.setVisible(lay in ("vertical_facecam", "vertical_stream", "vertical_custom") and not prot)
         if hasattr(self, "cam_layout_hint"):
-            camlay = lay in ("vertical_stream", "vertical_facecam")
+            camlay = lay in ("vertical_stream", "vertical_facecam", "vertical_custom")
             self.cam_layout_hint.setVisible(not camlay)
             self.cam_to_stream.setVisible(not camlay)
             self.cam_color_hint.setVisible(prot or not camlay)
@@ -7922,8 +8308,19 @@ class MainWindow(QMainWindow):
                 "الكام محمية (أصلية 100%) — طفّي الحماية من «مكان الكام» لو تبي تلوّنها." if prot else
                 "لون الكام يشتغل مع شكل «ستايل الستريم» أو «فيس كام + اللعب».")
 
+    def _rs_vis(self):
+        if hasattr(self, "rs_str"):
+            self.rs_str.setVisible(self.rs_group.checkedId() > 0)
+
     def read_settings(self) -> E.Settings:
-        return self._intro_settings_into(self._read_settings_base())
+        st = self._intro_settings_into(self._read_settings_base())
+        if hasattr(self, "rs_group"):
+            st.rs_preset = self.rs_keys[max(0, self.rs_group.checkedId())]
+            st.rs_strength = self.rs_str.value()
+        if hasattr(self, "design"):
+            st.game_box = list(self.design.game)
+            st.custom_cam = self.custom_cam_tg.isChecked()
+        return st
 
     def _read_settings_base(self) -> E.Settings:
         return E.Settings(
@@ -7960,6 +8357,16 @@ class MainWindow(QMainWindow):
         self._loading = True
         if hasattr(self, "intro_on"):
             self._intro_apply(s)
+        if hasattr(self, "rs_group"):
+            k = s.rs_preset if s.rs_preset in self.rs_keys else ""
+            self.rs_group.button(self.rs_keys.index(k)).setChecked(True)
+            self.rs_str.setValue(float(s.rs_strength or 1.0), silent=True)
+            self._rs_vis()
+        if hasattr(self, "design"):
+            self.design.game = list(E.custom_game_box(s))
+            self.design.cam = [s.cam_x, s.cam_y, s.cam_w]
+            self.custom_cam_tg.set_now(bool(s.custom_cam))
+            self.design.cam_on = bool(s.custom_cam)
         self._fill_luts(select=s.lut, face_select=s.facecam_lut)
         for w, v in ((self.lut_str, s.lut_strength), (self.contrast, s.contrast),
                      (self.bright, s.brightness), (self.sat, s.saturation), (self.vib, s.vibrance),
