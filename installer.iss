@@ -4,7 +4,7 @@
 ; (keeps the folder, imported filters and settings) and removes the old exe and shortcuts.
 
 #ifndef AppVersion
-  #define AppVersion "1.3"
+  #define AppVersion "2.0"
 #endif
 
 [Setup]

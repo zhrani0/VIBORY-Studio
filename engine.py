@@ -228,6 +228,20 @@ class Settings:
     fade_in: float = 0.0
     fade_out: float = 0.0
     fade_color: str = "black"       # black | white
+    # intro before the video
+    intro_on: bool = False
+    intro_kind: str = "text"        # text | logo | video
+    intro_text: str = ""
+    intro_font: str = "Bebas Neue"
+    intro_color: str = "#FFFFFF"
+    intro_glow: str = "#38BDF8"
+    intro_logo: str = ""            # file name in the intro folder
+    intro_video: str = ""           # full path of a ready-made intro clip
+    intro_anim: str = "zoom_punch"
+    intro_dur: float = 2.5
+    intro_bg: str = "blur"          # blur | night | black
+    intro_sfx: bool = True
+    intro_clip: str = ""            # runtime: rendered intro .mp4
     # background music
     music: str = ""                 # file name in /music
     music_vol: float = 0.35
@@ -342,6 +356,30 @@ def overlay_first_frame(name: str, codec: str, dst_png: str) -> bool:
     r = run_quiet([FFMPEG, "-y", "-v", "error", *dec, "-i", str(OVERLAY_DIR / name),
                    "-frames:v", "1", "-pix_fmt", "rgba", dst_png])
     return r.returncode == 0
+
+
+def overlay_frames(name: str, codec: str, out_dir: str, count: int = 10) -> list[str]:
+    """Several frames spread over an animated frame (with alpha), so the camera hole is found even
+    when the animation starts empty, fades in, or something passes over the hole for a moment."""
+    src = str(OVERLAY_DIR / name)
+    dec = {"vp9": ["-c:v", "libvpx-vp9"], "vp8": ["-c:v", "libvpx"]}.get(codec, [])
+    r = run_quiet([FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src])
+    try:
+        dur = float((r.stdout or "0").strip().splitlines()[0])
+    except (ValueError, IndexError):
+        dur = 0.0
+    os.makedirs(out_dir, exist_ok=True)
+    out = []
+    times = [dur * (i + 0.5) / count for i in range(count)] if dur > 0.2 else [0.0]
+    for i, t in enumerate(times):
+        png = os.path.join(out_dir, f"ovf_{i:02d}.png")
+        rr = run_quiet([FFMPEG, "-y", "-v", "error", *dec, "-ss", f"{t:.3f}", "-i", src,
+                        "-frames:v", "1", "-pix_fmt", "rgba", png])
+        if rr.returncode == 0 and os.path.exists(png):
+            out.append(png)
+    if not out and overlay_first_frame(name, codec, os.path.join(out_dir, "ovf_00.png")):
+        out.append(os.path.join(out_dir, "ovf_00.png"))
+    return out
 
 
 def _f(x: float) -> str:
@@ -860,6 +898,10 @@ def export_command(src: str, dst: str, s: Settings, info: MediaInfo,
         cmd += caption_input_args(s)
     has_a = "[aout]" in " ".join(maps)
     graph, vl, al = _fade_tail(s, graph, length, has_a)
+    W, H = out_dims(s, info)
+    graph, vl, al = _intro_tail(s, cmd, graph, vl, al, has_a, W, H, out_fps(s, info))
+    if vl == "vcat":
+        length += float(s.intro_dur or 0)
     maps = [m.replace("[vout]", f"[{vl}]").replace("[aout]", f"[{al}]") for m in maps]
     cmd += ["-filter_complex", graph, *maps]
     cmd += encoder_args(s.codec, int(s.quality), use_gpu)
@@ -950,6 +992,31 @@ _RANDOM_POOL = ["fade", "fadewhite", "zoomin", "slideleft", "slideright", "circl
                 "smoothleft", "smoothright", "pixelize", "radial", "squeezeh", "hblur", "coverleft"]
 
 
+def out_fps(s: "Settings", info: MediaInfo) -> int:
+    if s.fps in ("30", "60"):
+        return int(s.fps)
+    return max(24, min(60, int(round(info.fps or 30))))
+
+
+def _intro_tail(s: "Settings", cmd: list, graph: str, vl: str, al: str, has_audio: bool,
+                W: int, H: int, fps: int) -> tuple[str, str, str]:
+    """Put the rendered intro clip in front of the finished video."""
+    if not (s.intro_on and s.intro_clip and os.path.exists(s.intro_clip)):
+        return graph, vl, al
+    idx = cmd.count("-i")
+    cmd += ["-i", s.intro_clip]
+    graph += (f";[{idx}:v]scale={W}:{H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+              f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p[ivx]"
+              f";[{vl}]setsar=1,format=yuv420p[mvx]")
+    if has_audio:
+        graph += (f";[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo[iax]"
+                  f";[{al}]aformat=sample_rates=48000:channel_layouts=stereo[max]"
+                  f";[ivx][iax][mvx][max]concat=n=2:v=1:a=1[vcat][acat]")
+        return graph, "vcat", "acat"
+    graph += ";[ivx][mvx]concat=n=2:v=1:a=0[vcat]"
+    return graph, "vcat", al
+
+
 def _fade_tail(s: "Settings", graph: str, total: float, has_audio: bool) -> tuple[str, str, str]:
     """Optional fade-in/out of the whole output. Returns (graph, video_label, audio_label)."""
     fi, fo = max(0.0, float(s.fade_in or 0)), max(0.0, float(s.fade_out or 0))
@@ -975,6 +1042,106 @@ def _fade_tail(s: "Settings", graph: str, total: float, has_audio: bool) -> tupl
 SLOW_SPEED = 0.5
 
 
+def slow_speed(fx: dict) -> float:
+    try:
+        sp = float(fx.get("slow_speed") or SLOW_SPEED)
+    except (TypeError, ValueError):
+        sp = SLOW_SPEED
+    return min(0.9, max(0.1, sp))
+
+
+def _atempo(sp: float) -> str:
+    """atempo works in 0.5..2 per step: chain it for stronger changes."""
+    out, r = [], sp
+    while r < 0.5:
+        out.append("atempo=0.5")
+        r /= 0.5
+    while r > 2.0:
+        out.append("atempo=2")
+        r /= 2.0
+    out.append(f"atempo={_f(r)}")
+    return "," + ",".join(out)
+
+
+# speed curves (speed ramps): u = 0..1 across the slow-mo window, s = the slowest speed
+SPEED_CURVES = [
+    ("smooth", "ناعم — يبطّى ويرجع بهدوء"),
+    ("hero", "بطل — سريع، بطيء قوي عند الكل، سريع"),
+    ("ramp_in", "سريع بعدين بطيء"),
+    ("ramp_out", "بطيء بعدين سريع"),
+    ("montage", "مونتاج — سرعة ×2 ثم بطيء ثم ×2"),
+    ("bullet", "بوليت تايم — وقفة شبه كاملة"),
+    ("flat", "ثابت"),
+    ("custom", "كيرف من رسمك"),
+]
+
+
+def curve_points(curve: str, s: float, n: int = 9) -> list:
+    """Sample a preset into editable points [(u, speed)]."""
+    return [(j / (n - 1), round(curve_speed(curve, j / (n - 1), s), 3)) for j in range(n)]
+
+
+def _custom_speed(pts, u):
+    pts = sorted((float(a), float(b)) for a, b in pts) or [(0, 1), (1, 1)]
+    if u <= pts[0][0]:
+        return pts[0][1]
+    for (u0, v0), (u1, v1) in zip(pts, pts[1:]):
+        if u <= u1:
+            k = _sstep((u - u0) / max(1e-6, u1 - u0))
+            return v0 + (v1 - v0) * k
+    return pts[-1][1]
+SPEED_CURVE_KEYS = [k for k, _ in SPEED_CURVES]
+
+
+def _sstep(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def curve_speed(curve: str, u: float, s: float, pts=None) -> float:
+    """Playback speed at position u (0..1) of the window; 1 = normal, s = slowest."""
+    import math
+    u = min(1.0, max(0.0, u))
+    if curve == "custom":
+        return min(3.0, max(0.08, _custom_speed(pts or [], u)))
+    if curve == "hero":
+        return max(s, 1.3 - (1.3 - s) * math.exp(-((u - 0.45) / 0.17) ** 2))
+    if curve == "ramp_in":
+        return 1.6 - (1.6 - s) * _sstep(u / 0.55)
+    if curve == "ramp_out":
+        return s + (1.6 - s) * _sstep((u - 0.45) / 0.55)
+    if curve == "montage":
+        if u < 0.25:
+            return 2.0
+        if u > 0.8:
+            return 2.0
+        return s
+    if curve == "bullet":
+        return s * 0.6 if 0.22 < u < 0.78 else 1.0
+    if curve == "flat":
+        return s
+    # smooth
+    return 1.0 - (1.0 - s) * math.sin(math.pi * u) ** 1.4
+
+
+def slow_pieces(fx: dict, A: float, B: float) -> list:
+    """[(x0, x1, speed)] covering A..B (source time) following the chosen curve."""
+    curve = fx.get("slow_curve") or "smooth"
+    s = slow_speed(fx)
+    if curve == "flat":
+        return [(A, B, s)]
+    n = 18 if curve == "custom" else 14
+    out = []
+    for j in range(n):
+        x0, x1 = A + (B - A) * j / n, A + (B - A) * (j + 1) / n
+        sp = round(curve_speed(curve, (j + 0.5) / n, s, fx.get("slow_points")), 3)
+        if out and abs(out[-1][2] - sp) < 0.02:
+            out[-1] = (out[-1][0], x1, out[-1][2])
+        else:
+            out.append((x0, x1, sp))
+    return out
+
+
 def seg_fx(seg: dict) -> dict:
     fx = dict(seg.get("fx") or {})
     return fx if any(fx.get(k) for k in ("zoom", "shake", "flash", "slow")) else {}
@@ -989,18 +1156,29 @@ def seg_timing(seg: dict) -> tuple[float, float, float, float]:
     t0 = min(max(0.1, t0), d - 0.1)
     if not fx.get("slow"):
         return t0, t0, t0, 0.0
-    A, B = max(0.0, t0 - 0.35), min(d, t0 + 0.75)
-    return t0, A, B, (B - A) * (1 / SLOW_SPEED - 1)
+    ln = min(6.0, max(0.3, float(fx.get("slow_len") or 1.1)))
+    A, B = max(0.0, t0 - 0.4 * ln), min(d, t0 + 0.6 * ln)
+    out = sum((x1 - x0) / sp for x0, x1, sp in slow_pieces(fx, A, B))
+    return t0, A, B, out - (B - A)
 
 
 def seg_out_time(seg: dict, t: float) -> float:
-    """Segment-local source time -> segment-local output time (slow-mo stretches the middle)."""
+    """Segment-local source time -> segment-local output time (the speed curve stretches it)."""
     t0, A, B, extra = seg_timing(seg)
-    if extra <= 0 or t <= A:
+    if not seg_fx(seg).get("slow") or t <= A:
         return t
-    if t <= B:
-        return A + (t - A) / SLOW_SPEED
+    if t >= B:
+        return t + extra
+    acc = A
+    for x0, x1, sp in slow_pieces(seg_fx(seg), A, B):
+        if t <= x1:
+            return acc + (t - x0) / sp
+        acc += (x1 - x0) / sp
     return t + extra
+
+
+def _seg_out_local(seg: dict, t: float) -> float:
+    return seg_out_time(seg, t)
 
 
 def _fx_parts(i: int, seg: dict, d: float, F: int, TW: int, TH: int) -> tuple[list[str], float]:
@@ -1009,27 +1187,53 @@ def _fx_parts(i: int, seg: dict, d: float, F: int, TW: int, TH: int) -> tuple[li
     t0, A, B, extra = seg_timing(seg)
     parts, v, a = [], f"vn{i}", f"an{i}"
     if fx.get("slow") and B - A > 0.1:
-        pieces = [(0.0, A, 1.0)] if A > 0.04 else []
-        pieces.append((A, B, SLOW_SPEED))
+        sm = fx.get("slow_smooth", "flow")
+        ramp = slow_pieces(fx, A, B)
+        minsp = min(sp for _, _, sp in ramp)
+        hi = int(min(480, max(F, round(F / max(0.05, minsp)))))
+        segs = []                      # (label kind, x0, x1)
+        if A > 0.04:
+            segs.append(("pre", 0.0, A))
+        segs.append(("win", A, B))
         if B < d - 0.04:
-            pieces.append((B, d, 1.0))
-        k = len(pieces)
+            segs.append(("post", B, d))
+        k = len(segs)
         vl = "".join(f"[{v}p{j}]" for j in range(k))
-        al = "".join(f"[{a}p{j}]" for j in range(k))
         parts.append(f"[{v}]split={k}{vl}" if k > 1 else f"[{v}]null{vl}")
-        parts.append(f"[{a}]asplit={k}{al}" if k > 1 else f"[{a}]anull{al}")
-        vo, ao = "", ""
+        vo = ""
+        for j, (kind, x0, x1) in enumerate(segs):
+            base = f"[{v}p{j}]trim=start={_f(x0)}:end={_f(x1)},setpts=PTS-STARTPTS"
+            if kind != "win":
+                parts.append(f"{base},fps={F},settb=1/90000[{v}q{j}]")
+                vo += f"[{v}q{j}]"
+                continue
+            if sm == "flow":       # optical flow: invent the frames in between, once for the whole window
+                base += f",minterpolate=fps={hi}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
+            elif sm == "blend":
+                base += f",framerate=fps={hi}"
+            else:
+                base += f",fps={hi}"
+            n = len(ramp)
+            wl = "".join(f"[{v}w{m}]" for m in range(n))
+            parts.append(f"{base},split={n}{wl}" if n > 1 else f"{base}{wl}")
+            for m, (r0, r1, sp) in enumerate(ramp):
+                parts.append(f"[{v}w{m}]trim=start={_f(r0 - A)}:end={_f(r1 - A)},setpts=(PTS-STARTPTS)/{_f(sp)},"
+                             f"fps={F},settb=1/90000[{v}r{m}]")
+                vo += f"[{v}r{m}]"
+        pieces = ([(0.0, A, 1.0)] if A > 0.04 else []) + ramp + ([(B, d, 1.0)] if B < d - 0.04 else [])
+        ka = len(pieces)
+        al = "".join(f"[{a}p{j}]" for j in range(ka))
+        parts.append(f"[{a}]asplit={ka}{al}" if ka > 1 else f"[{a}]anull{al}")
+        ao = ""
         for j, (x0, x1, sp) in enumerate(pieces):
-            slow = f",setpts=(PTS-STARTPTS)/{_f(sp)}" if sp != 1.0 else ",setpts=PTS-STARTPTS"
-            parts.append(f"[{v}p{j}]trim=start={_f(x0)}:end={_f(x1)}{slow}[{v}q{j}]")
-            tempo = f",atempo={_f(sp)}" if sp != 1.0 else ""
+            tempo = _atempo(sp) if abs(sp - 1.0) > 0.01 else ""
             parts.append(f"[{a}p{j}]atrim=start={_f(x0)}:end={_f(x1)},asetpts=PTS-STARTPTS{tempo}[{a}q{j}]")
-            vo += f"[{v}q{j}]"
             ao += f"[{a}q{j}]"
-        parts.append(f"{vo}concat=n={k}:v=1:a=0,fps={F}[{v}s]")
-        parts.append(f"{ao}concat=n={k}:v=0:a=1[{a}s]")
+        nv = vo.count("[")
+        parts.append(f"{vo}concat=n={nv}:v=1:a=0,fps={F}[{v}s]")
+        parts.append(f"{ao}concat=n={ka}:v=0:a=1[{a}s]")
         v, a = f"{v}s", f"{a}s"
-        t0 = A + (t0 - A) / SLOW_SPEED
+        t0 = _seg_out_local(seg, t0)
         d = d + extra
     chain = []
     if fx.get("zoom") or fx.get("shake"):
@@ -1133,6 +1337,9 @@ def montage_command(segments: list[dict], s: Settings, dst: str,
         graph = caption_chain(s, graph, cmd.count("-i"))
         cmd += caption_input_args(s)
     graph, vl, al = _fade_tail(s, graph, total, True)
+    graph, vl, al = _intro_tail(s, cmd, graph, vl, al, True, TW, TH, F)
+    if vl == "vcat":
+        total += float(s.intro_dur or 0)
     cmd += ["-filter_complex", graph, "-map", f"[{vl}]", "-map", f"[{al}]",
             "-c:a", "aac", "-b:a", f"{s.audio_kbps}k", "-ar", "48000"]
     cmd += encoder_args(s.codec, int(s.quality), use_gpu)

@@ -164,35 +164,61 @@ def detect(src: str, info: E.MediaInfo):
             round(float(y2 - y1) / H, 4)], msg
 
 
-def overlay_info(path: str):
-    """For a PNG frame: -> ([w, h], hole [x,y,w,h] normalized or [0,0,1,1]).
-    The hole is the transparent window where the camera should show."""
+def overlay_info(paths):
+    """Frame image(s) -> ([w, h], hole [x, y, w, h] normalized, or [0, 0, 1, 1] if none).
+
+    The hole is the see-through window where the camera goes. For an animated frame pass several
+    frames: a pixel counts as part of the frame when it is drawn in a good share of them, so an
+    empty first frame, a fade-in, or a sparkle crossing the hole don't hide it. Tiny gaps in the
+    border are closed first, and a window that is open on one side is still accepted."""
     if not HAVE_CV:
         return None, [0, 0, 1, 1]
-    img = cv2.imread(path, cv2.IMREAD_UNCHANGED)
-    if img is None:
+    if isinstance(paths, (str, bytes)):
+        paths = [paths]
+    alphas = []
+    w = h = 0
+    for p in paths:
+        img = cv2.imread(p, cv2.IMREAD_UNCHANGED)
+        if img is None:
+            continue
+        h, w = img.shape[:2]
+        if img.ndim < 3 or img.shape[2] < 4:
+            return [int(w), int(h)], [0, 0, 1, 1]
+        a = img[:, :, 3]
+        if alphas and a.shape != alphas[0].shape:
+            continue
+        alphas.append(a)
+    if not alphas:
         return None, [0, 0, 1, 1]
-    h, w = img.shape[:2]
-    if img.ndim < 3 or img.shape[2] < 4:
-        return [int(w), int(h)], [0, 0, 1, 1]
-    transp = (img[:, :, 3] < 40).astype(np.uint8)
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(transp, connectivity=4)
-    best = None
-    cy, cx = h // 2, w // 2
-    if transp[cy, cx]:
-        best = labels[cy, cx]
-    else:
-        area = 0
-        for i in range(1, n):
-            x, y, bw, bh, a = stats[i]
-            touches = x == 0 or y == 0 or x + bw >= w or y + bh >= h
-            if not touches and a > area:
-                best, area = i, a
-    if best is None or best == 0:
+    stack = np.stack(alphas, 0)
+    drawn = (stack >= 40).astype(np.float32).mean(0)
+    # frames where almost nothing is drawn (start of the animation) don't count
+    cover = (stack >= 40).reshape(len(alphas), -1).mean(1)
+    good = cover >= max(0.01, 0.35 * float(cover.max()))
+    if good.any() and good.sum() < len(alphas):
+        drawn = (stack[good] >= 40).astype(np.float32).mean(0)
+    opaque = (drawn >= 0.3).astype(np.uint8)
+    k = max(3, int(min(w, h) * 0.012) | 1)
+    opaque = cv2.morphologyEx(opaque, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    transp = (1 - opaque).astype(np.uint8)
+    n, labels, stats, cents = cv2.connectedComponentsWithStats(transp, connectivity=4)
+    best, best_score = None, 0.0
+    for i in range(1, n):
+        x, y, bw, bh, a = stats[i]
+        if a < 0.02 * w * h:
+            continue
+        edges = int(x == 0) + int(y == 0) + int(x + bw >= w) + int(y + bh >= h)
+        if edges >= 2:
+            continue            # that's the outside of the frame, not a window
+        fill = a / float(bw * bh)    # windows are boxy
+        cx, cy = cents[i]
+        centred = 1.0 - 0.5 * (abs(cx / w - 0.5) + abs(cy / h - 0.5))
+        score = a * (0.5 + fill) * centred * (1.0 if edges == 0 else 0.6)
+        if score > best_score:
+            best, best_score = i, score
+    if best is None:
         return [int(w), int(h)], [0, 0, 1, 1]
     x, y, bw, bh, a = stats[best]
-    if a < 0.05 * w * h:
-        return [int(w), int(h)], [0, 0, 1, 1]
     # grow a little so the camera tucks under the frame edges
     gx, gy = max(2, int(bw * 0.01)), max(2, int(bh * 0.01))
     x, y = max(0, x - gx), max(0, y - gy)

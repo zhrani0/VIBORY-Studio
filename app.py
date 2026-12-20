@@ -5,7 +5,9 @@ Gameplay + facecam clip enhancer for TikTok / Instagram / YouTube.
 from __future__ import annotations
 
 import json
+import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,10 +25,10 @@ from PySide6.QtWidgets import (
     QSlider, QComboBox, QListWidget, QListWidgetItem, QFileDialog, QFrame, QScrollArea,
     QDoubleSpinBox, QMessageBox, QDialog, QDialogButtonBox, QInputDialog, QLineEdit,
     QGridLayout, QSplitter, QStackedWidget, QAbstractButton, QStyledItemDelegate, QStyle,
-    QGraphicsDropShadowEffect, QButtonGroup, QListView, QAbstractItemView,
+    QGraphicsDropShadowEffect, QButtonGroup, QListView, QAbstractItemView, QCheckBox,
 )
 from PySide6.QtGui import QShortcut, QKeySequence, QFontDatabase, QImage, QFontMetricsF
-from PySide6.QtWidgets import (QPlainTextEdit, QColorDialog, QToolButton, QTableWidget,
+from PySide6.QtWidgets import (QPlainTextEdit, QTextEdit, QColorDialog, QToolButton, QTableWidget,
                                QTableWidgetItem, QHeaderView)
 from PySide6.QtGui import QTextLayout, QTextOption
 import re
@@ -39,6 +41,7 @@ import captions as CAP
 import highlights as HL
 import downloader as DL
 import uploader as UP
+import intro as IN
 import urllib.request
 import webbrowser
 
@@ -52,7 +55,7 @@ except Exception:  # noqa
 APP_NAME = "NOVA Studio"
 APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "1.4.1"
+VERSION = "2.0"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
@@ -62,6 +65,12 @@ LUT_NAMES = {
     "WZ_Tactical_Cold.cube": "بارد تكتيكي",
     "WZ_Night_Neon.cube": "ليلي نيون",
     "FaceCam_Warm_Skin.cube": "فيس كام — بشرة دافية",
+    "Vivid.cube": "حيوي — Vivid",
+    "SuperSat_ShadowSeer.cube": "مشبّع قوي — SuperSat",
+    "Cinematic.cube": "سينمائي ناعم — Cinematic",
+    "Emerald_ShadowSeer.cube": "زمردي — Emerald",
+    "Neutral_ShadowSeer.cube": "محايد نظيف — Neutral",
+    "Vibrant_Anime.cube": "أنمي زاهي — Vibrant",
 }
 COLOR_KEYS = ["lut", "lut_strength", "contrast", "brightness", "saturation", "gamma",
               "vibrance", "realism", "denoise", "sharpen"]
@@ -84,10 +93,31 @@ QFrame#Panel {{ background: rgba(10, 19, 34, 0.72); border: 1px solid rgba(155,2
                border-radius: 24px; }}
 QFrame#Pill {{ background: rgba(10, 19, 34, 0.70); border: 1px solid rgba(155,227,255,0.16); border-radius: 21px; }}
 QToolButton#PillBtn {{ background: transparent; border: none; border-radius: 16px; color: #A9BBD3;
-    font-size: 13px; font-weight: 600; padding: 0 14px; }}
+    font-size: 13px; font-weight: 600; padding: 0 11px; }}
 QToolButton#PillBtn:hover {{ background: rgba(155,227,255,0.08); color: #FFFFFF; }}
 QToolButton#PillBtn:checked {{ background: #E0F6FF; color: {INK}; font-weight: 800; }}
 QToolButton#IconBtn {{ background: transparent; border: none; border-radius: 13px; }}
+QFrame#Dock {{ background: rgba(3,17,31,0.55); border: 1px solid rgba(125,211,252,0.12); border-radius: 16px; }}
+QFrame#DockSep {{ background: rgba(155,227,255,0.12); margin: 8px 4px; }}
+QToolButton#ToolTile, QToolButton#ToolTileA {{ border-radius: 12px; color: #CFE4F5; font-size: 12px; font-weight: 700;
+    padding: 6px 4px; background: rgba(255,255,255,0.03); border: 1px solid rgba(125,211,252,0.08); }}
+QToolButton#ToolTile:hover {{ background: rgba(56,189,248,0.12); border-color: rgba(125,211,252,0.35); color: #FFFFFF; }}
+QToolButton#ToolTile:checked {{ background: rgba(56,189,248,0.26); border: 1px solid {ACCENT}; color: #FFFFFF; }}
+QToolButton#ToolTileA {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 {ACCENT2}, stop:1 {ACCENT}); color: {INK}; border: none; }}
+QToolButton#ToolTileA:hover {{ background: #E0F6FF; }}
+QFrame#HomeCard, QFrame#HomeCardHot {{ border-radius: 22px; border: 1px solid rgba(125,211,252,0.14);
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(56,189,248,0.10), stop:1 rgba(11,58,102,0.18)); }}
+QFrame#HomeCard:hover {{ border-color: rgba(125,211,252,0.5); background: rgba(56,189,248,0.14); }}
+QFrame#HomeCardHot {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #7DD3FC, stop:1 {ICE_DEEP}); border: none; }}
+QFrame#HomeCardHot QLabel {{ color: {INK}; }}
+QFrame#HomeCardHot:hover {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #BAE6FD, stop:1 {ACCENT}); }}
+QLabel#HomeIcon {{ background: rgba(155,227,255,0.10); border-radius: 16px; }}
+QFrame#HomeCardHot QLabel#HomeIcon {{ background: rgba(3,17,31,0.12); }}
+QLabel#HomeTitle {{ font-size: 19px; font-weight: 800; }}
+QLabel#HomeHello {{ font-size: 30px; font-weight: 800; color: #FFFFFF; }}
+QLabel#HomeSection {{ font-size: 15px; font-weight: 800; color: #DCEBFA; }}
+QFrame#Recent {{ border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(125,211,252,0.08); }}
+QFrame#Recent:hover {{ border-color: rgba(125,211,252,0.4); background: rgba(56,189,248,0.08); }}
 QToolButton#IconBtn:hover {{ background: rgba(155,227,255,0.10); }}
 QFrame#Card {{ background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(56,189,248,0.055), stop:1 rgba(56,189,248,0.015));
               border: 1px solid rgba(125,211,252,0.10); border-radius: 16px; }}
@@ -235,6 +265,21 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import QByteArray
 
 ICON_PATHS = {
+    "home": '<path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
+    "slow": '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2"/><path d="M10 3h4"/>',
+    "zoom": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M11 8v6M8 11h6"/>',
+    "shake": '<rect x="8" y="5" width="8" height="14" rx="2"/><path d="M4 9v6M20 9v6M2 11v2M22 11v2"/>',
+    "flash": '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+    "split": '<path d="M12 3v18"/><path d="M4 7h5v10H4zM15 7h5v10h-5z"/>',
+    "trash": '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "target": '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+    "markin": '<path d="M7 4v16"/><path d="M11 8l5 4-5 4z"/>',
+    "markout": '<path d="M17 4v16"/><path d="M13 8l-5 4 5 4z"/>',
+    "trans": '<rect x="3" y="6" width="8" height="12" rx="2"/><rect x="13" y="6" width="8" height="12" rx="2" opacity="0.5"/><path d="M9 12h6"/>',
+    "stream": '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M10 9l4 2-4 2z"/>',
+    "tiktok": '<path d="M14 4v10a4 4 0 1 1-4-4"/><path d="M14 4c0 2.5 2 4.5 5 4.5"/>',
+    "send": '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
     "download": '<path d="M12 4v10m0 0l-4-4m4 4l4-4"/><path d="M5 16v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>',
     "montage": '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M9 6v12M15 6v12"/>',
     "style": '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" stroke="none" opacity="0.4"/>',
@@ -266,12 +311,16 @@ ICON_PATHS = {
     "chart": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     "dot": '<circle cx="12" cy="12" r="5" fill="currentColor"/>',
     "play": '<path d="M8 5v14l11-7z" fill="currentColor"/>',
+    "image": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    "undo": '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+    "redo": '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+    "intro": '<path d="M4 5h16v14H4z"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
 }
 EMOJI_ICON = {
     "✂️": "cut", "⚡": "bolt", "🎨": "palette", "🎥": "camera", "🌈": "style", "🔊": "sound", "🎵": "music",
     "✨": "sparkle", "🔎": "search", "📐": "layout", "🚀": "export", "📦": "package", "🎬": "film",
     "⌨️": "keyboard", "✍️": "text", "🎙️": "mic", "📝": "lines", "💬": "chat", "📱": "phone",
-    "🌗": "halfmoon", "🎞️": "film", "🔐": "lock", "💾": "save", "⚙️": "gear", "📊": "chart",
+    "🌗": "halfmoon", "🎞️": "film", "🔐": "lock", "💾": "save", "⚙️": "gear", "📊": "chart", "🖼️": "image", "🎬": "intro",
 }
 _ICON_CACHE: dict = {}
 
@@ -1380,6 +1429,298 @@ class RectPicker(QWidget):
         self.start = None
 
 
+class SpeedCurveEditor(QWidget):
+    """Draw / drag a speed ramp. x = time across the slow-mo window, y = speed (log scale)."""
+    changed = Signal()
+    LO, HI = 0.08, 2.5
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setMinimumSize(520, 230)
+        self.setMouseTracking(True)
+        self.pts = [(0.0, 1.0), (0.4, 0.3), (1.0, 1.0)]
+        self.fn = None          # callable(u) -> speed, for presets drawn exactly
+        self.drag = -1
+        self.hover = -1
+        self.kill_u = 0.4
+
+    def set_curve(self, pts, fn=None):
+        self.pts = sorted((float(a), float(b)) for a, b in pts)
+        self.fn = fn
+        self.update()
+
+    def _r(self):
+        return QRectF(44, 14, self.width() - 58, self.height() - 40)
+
+    def _y(self, sp):
+        r = self._r()
+        k = (math.log(max(self.LO, min(self.HI, sp))) - math.log(self.LO)) / (math.log(self.HI) - math.log(self.LO))
+        return r.bottom() - k * r.height()
+
+    def _sp(self, y):
+        r = self._r()
+        k = min(1.0, max(0.0, (r.bottom() - y) / r.height()))
+        return math.exp(math.log(self.LO) + k * (math.log(self.HI) - math.log(self.LO)))
+
+    def _xy(self, u, sp):
+        r = self._r()
+        return QPointF(r.left() + u * r.width(), self._y(sp))
+
+    def speed(self, u):
+        return self.fn(u) if self.fn else E.curve_speed("custom", u, 0.5, self.pts)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = self._r()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(255, 255, 255, 8))
+        p.drawRoundedRect(r.adjusted(-6, -6, 6, 6), 12, 12)
+        f = p.font()
+        f.setPointSizeF(8.5)
+        p.setFont(f)
+        for sp, lab in ((2.0, "×2"), (1.0, "عادي"), (0.5, "50%"), (0.25, "25%"), (0.1, "10%")):
+            y = self._y(sp)
+            p.setPen(QPen(QColor(255, 255, 255, 60 if sp == 1.0 else 22), 1, Qt.SolidLine if sp == 1.0 else Qt.DashLine))
+            p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y))
+            p.setPen(QColor(255, 255, 255, 120))
+            p.drawText(QRectF(0, y - 8, 40, 16), Qt.AlignRight | Qt.AlignVCenter, lab)
+        kx = r.left() + self.kill_u * r.width()
+        p.setPen(QPen(QColor(BAD), 1.4, Qt.DashLine))
+        p.drawLine(QPointF(kx, r.top()), QPointF(kx, r.bottom()))
+        p.setPen(QColor(BAD))
+        p.drawText(QRectF(kx - 40, r.bottom() + 4, 80, 16), Qt.AlignCenter, "💥 لحظة الكل")
+        path = QPainterPath()
+        N = 120
+        for j in range(N + 1):
+            u = j / N
+            pt = self._xy(u, self.speed(u))
+            path.moveTo(pt) if j == 0 else path.lineTo(pt)
+        fill = QPainterPath(path)
+        fill.lineTo(QPointF(r.right(), r.bottom()))
+        fill.lineTo(QPointF(r.left(), r.bottom()))
+        fill.closeSubpath()
+        g = QLinearGradient(0, r.top(), 0, r.bottom())
+        g.setColorAt(0, QColor(56, 189, 248, 70))
+        g.setColorAt(1, QColor(56, 189, 248, 0))
+        p.fillPath(fill, g)
+        p.setPen(QPen(QColor(ACCENT2), 2.6))
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
+        for i, (u, sp) in enumerate(self.pts):
+            c = self._xy(u, sp)
+            on = i in (self.drag, self.hover)
+            p.setPen(QPen(QColor(INK), 2))
+            p.setBrush(QColor(ACCENT if not on else "#FFFFFF"))
+            p.drawEllipse(c, 7 if on else 6, 7 if on else 6)
+        p.setPen(QColor(255, 255, 255, 110))
+        p.drawText(QRectF(r.left(), r.bottom() + 4, 120, 16), Qt.AlignLeft, "بداية السلو")
+        p.drawText(QRectF(r.right() - 120, r.bottom() + 4, 120, 16), Qt.AlignRight, "نهاية السلو")
+
+    def _hit(self, pos):
+        for i, (u, sp) in enumerate(self.pts):
+            if (self._xy(u, sp) - QPointF(pos)).manhattanLength() < 14:
+                return i
+        return -1
+
+    def _to_custom(self):
+        if self.fn:
+            self.fn = None
+
+    def mousePressEvent(self, e):
+        i = self._hit(e.position())
+        if e.button() == Qt.RightButton:
+            if 0 < i < len(self.pts) - 1:
+                self._to_custom()
+                self.pts.pop(i)
+                self.changed.emit()
+                self.update()
+            return
+        if i < 0:
+            r = self._r()
+            u = min(0.99, max(0.01, (e.position().x() - r.left()) / r.width()))
+            self._to_custom()
+            self.pts.append((u, self._sp(e.position().y())))
+            self.pts.sort()
+            i = self._hit(e.position())
+        self.drag = i
+        self.changed.emit()
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        if self.drag < 0:
+            h = self._hit(e.position())
+            if h != self.hover:
+                self.hover = h
+                self.setCursor(Qt.PointingHandCursor if h >= 0 else Qt.CrossCursor)
+                self.update()
+            return
+        r = self._r()
+        self._to_custom()
+        u = (e.position().x() - r.left()) / r.width()
+        i = self.drag
+        if i == 0:
+            u = 0.0
+        elif i == len(self.pts) - 1:
+            u = 1.0
+        else:
+            u = min(self.pts[i + 1][0] - 0.02, max(self.pts[i - 1][0] + 0.02, u))
+        self.pts[i] = (u, round(self._sp(e.position().y()), 3))
+        self.changed.emit()
+        self.update()
+
+    def mouseReleaseEvent(self, _):
+        self.drag = -1
+        self.update()
+
+
+class SlowMoDialog(QDialog):
+    """Speed-ramp slow motion: pick a curve or draw your own, how slow, how long, how smooth."""
+
+    def __init__(self, parent, seg: dict):
+        super().__init__(parent)
+        self.setWindowTitle("السلو موشن — كيرف السرعة")
+        self.seg = {k: v for k, v in seg.items() if k in ("start", "end")}
+        self.fx = dict(seg.get("fx") or {})
+        lay = QVBoxLayout(self)
+        lay.setSpacing(12)
+        head = QLabel("🐢 اختر كيرف جاهز أو ارسم كيرفك: اسحب النقاط • كليك يضيف نقطة • كليك يمين يحذفها",
+                      objectName="Hint")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        self.curve_btns = {}
+        bg = QButtonGroup(self)
+        bg.setExclusive(True)
+        for n, (k, lab) in enumerate(E.SPEED_CURVES):
+            b = QPushButton(lab, objectName="Chip")
+            b.setCheckable(True)
+            b.setMinimumHeight(34)
+            b.clicked.connect(lambda _=False, k=k: self._pick(k))
+            bg.addButton(b)
+            self.curve_btns[k] = b
+            grid.addWidget(b, n // 4, n % 4)
+        lay.addLayout(grid)
+        self.ed = SpeedCurveEditor()
+        self.ed.changed.connect(self._edited)
+        lay.addWidget(self.ed, 1)
+        form = QGridLayout()
+        form.setHorizontalSpacing(12)
+        self.speed_sl = QSlider(Qt.Horizontal)
+        self.speed_sl.setRange(10, 90)
+        self.speed_sl.setValue(int(round(E.slow_speed(self.fx) * 100)))
+        self.speed_lbl = QLabel()
+        self.len_sl = QSlider(Qt.Horizontal)
+        self.len_sl.setRange(4, 40)
+        self.len_sl.setValue(int(round(float(self.fx.get("slow_len") or 1.1) * 10)))
+        self.len_lbl = QLabel()
+        form.addWidget(QLabel("أبطأ سرعة"), 0, 0)
+        form.addWidget(self.speed_sl, 0, 1)
+        form.addWidget(self.speed_lbl, 0, 2)
+        form.addWidget(QLabel("طول السلو"), 1, 0)
+        form.addWidget(self.len_sl, 1, 1)
+        form.addWidget(self.len_lbl, 1, 2)
+        form.addWidget(QLabel("النعومة"), 2, 0)
+        sm_row = QHBoxLayout()
+        self.sm_group = QButtonGroup(self)
+        for j, (k, lab, tip) in enumerate((
+                ("flow", "فلو ناعم (Optical Flow)", "يخترع فريمات بين الفريمات — أنعم شي بس أبطأ بالتصدير"),
+                ("blend", "دمج فريمات", "يمزج الفريمات — سريع ونعومته متوسطة"),
+                ("none", "بدون", "يكرر الفريمات — شكل ستب موشن"))):
+            b = QPushButton(lab, objectName="Chip")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setChecked(k == self.fx.get("slow_smooth", "flow"))
+            self.sm_group.addButton(b, j)
+            sm_row.addWidget(b)
+        self._sm_keys = ["flow", "blend", "none"]
+        form.addLayout(sm_row, 2, 1, 1, 2)
+        lay.addLayout(form)
+        self.info = QLabel(objectName="Muted")
+        lay.addWidget(self.info)
+        btns = QHBoxLayout()
+        self.all_cb = QCheckBox("طبّق نفس السلو على كل اللقطات")
+        btns.addWidget(self.all_cb)
+        btns.addStretch(1)
+        off = QPushButton("شيل السلو", objectName="Danger")
+        off.clicked.connect(self._off)
+        ok = QPushButton("تم ✓", objectName="Primary")
+        ok.clicked.connect(self._ok)
+        cancel = QPushButton("إلغاء")
+        cancel.clicked.connect(self.reject)
+        for b in (off, cancel, ok):
+            btns.addWidget(b)
+        lay.addLayout(btns)
+        self.speed_sl.valueChanged.connect(self._sliders)
+        self.len_sl.valueChanged.connect(self._sliders)
+        self.removed = False
+        cur = self.fx.get("slow_curve") or "smooth"
+        if cur == "custom" and self.fx.get("slow_points"):
+            self.curve_btns["custom"].setChecked(True)
+            self.curve = "custom"
+            self.ed.set_curve(self.fx["slow_points"])
+        else:
+            self._pick(cur if cur in self.curve_btns else "smooth")
+        self._sliders()
+        self.resize(720, 640)
+
+    def _s(self):
+        return self.speed_sl.value() / 100
+
+    def _pick(self, k):
+        self.curve = k
+        self.curve_btns[k].setChecked(True)
+        s = self._s()
+        if k == "custom":
+            if not self.fx.get("slow_points"):
+                self.ed.set_curve(E.curve_points("hero", s))
+            else:
+                self.ed.set_curve(self.fx["slow_points"])
+        else:
+            self.ed.set_curve(E.curve_points(k, s), lambda u, k=k: E.curve_speed(k, u, self._s()))
+        self._refresh()
+
+    def _edited(self):
+        self.ed.fn = None
+        if self.curve != "custom":
+            self.curve = "custom"
+            self.curve_btns["custom"].setChecked(True)
+        self._refresh()
+
+    def _sliders(self):
+        self.speed_lbl.setText(f"{self.speed_sl.value()}%")
+        self.len_lbl.setText(f"{self.len_sl.value() / 10:.1f} ث")
+        if self.curve != "custom":
+            self.ed.set_curve(E.curve_points(self.curve, self._s()), self.ed.fn)
+        self._refresh()
+
+    def result_fx(self):
+        fx = dict(self.fx)
+        fx.update(slow=True, slow_curve=self.curve, slow_speed=self._s(), slow_len=self.len_sl.value() / 10,
+                  slow_smooth=self._sm_keys[max(0, self.sm_group.checkedId())])
+        if self.curve == "custom":
+            fx["slow_points"] = [(round(u, 3), round(v, 3)) for u, v in self.ed.pts]
+        return fx
+
+    def _refresh(self):
+        seg = dict(self.seg, fx=self.result_fx())
+        d = max(0.2, float(seg["end"]) - float(seg["start"]))
+        t0, A, B, extra = E.seg_timing(seg)
+        self.ed.kill_u = (t0 - A) / (B - A) if B - A > 0.05 else 0.4
+        self.ed.update()
+        self.info.setText(f"السلو ياخذ {B - A:.1f} ث من اللقطة ويطلع {B - A + extra:.1f} ث • "
+                          f"اللقطة كلها تصير {d + extra:.1f} ث")
+
+    def _off(self):
+        self.removed = True
+        self.accept()
+
+    def _ok(self):
+        self.accept()
+
+
+
 class FacecamDialog(QDialog):
     def __init__(self, parent, pm: QPixmap, rect):
         super().__init__(parent)
@@ -1584,6 +1925,229 @@ class Timeline(QWidget):
     def leaveEvent(self, e):
         self.hover = None
         self.update()
+
+
+class LayerTimeline(QWidget):
+    """Layered montage timeline: intro / video / texts / captions / music lanes."""
+    segClicked = Signal(int)
+    segMoved = Signal(int, int)
+    scrubbed = Signal(float)
+    LANES = [("intro", "انترو", "intro"), ("video", "فيديو", "film"), ("text", "نصوص", "text"),
+             ("cap", "كابشن", "chat"), ("music", "موسيقى", "music")]
+    LANE_H, HEAD = 24, 78
+    VIDEO_H = 44
+
+    def __init__(self):
+        super().__init__()
+        self.data = {}
+        self.pos = 0.0
+        self.sel = -1
+        self.drag_from = -1
+        self.drag_x = None
+        self.setMinimumHeight(self._lane_y(len(self.LANES)) + 4)
+        self.setMouseTracking(True)
+        self.setLayoutDirection(Qt.LeftToRight)
+
+    def set_data(self, d):
+        self.data = d
+        self.update()
+
+    def _lane_y(self, li):
+        y = 22
+        for k in range(li):
+            y += self.VIDEO_H if self.LANES[k][0] == "video" else self.LANE_H
+        return y
+
+    def _lane_h(self, li):
+        return self.VIDEO_H if self.LANES[li][0] == "video" else self.LANE_H
+
+    def _lane_at(self, y):
+        for li in range(len(self.LANES)):
+            if self._lane_y(li) <= y < self._lane_y(li) + self._lane_h(li):
+                return li
+        return -1
+
+    def total(self):
+        return max(0.5, float(self.data.get("total") or 0.5))
+
+    def _x(self, t):
+        w = self.width() - self.HEAD - 10
+        return self.HEAD + w * t / self.total()
+
+    def _t(self, x):
+        w = self.width() - self.HEAD - 10
+        return min(self.total(), max(0.0, (x - self.HEAD) / max(1, w) * self.total()))
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        f = p.font()
+        f.setPointSizeF(8.5)
+        p.setFont(f)
+        T = self.total()
+        # ruler
+        step = next(x for x in (1, 2, 5, 10, 15, 30, 60, 120, 300) if T / x < 14)
+        p.setPen(QColor(255, 255, 255, 70))
+        t = 0.0
+        while t <= T + 0.01:
+            x = self._x(t)
+            p.drawLine(QPointF(x, 16), QPointF(x, 20))
+            p.drawText(QRectF(x - 20, 0, 40, 14), Qt.AlignCenter, fmt_time(t))
+            t += step
+        colors = {"intro": "#A78BFA", "video": ACCENT, "text": "#FBBF24", "cap": "#34D399", "music": "#F472B6"}
+        for li, (key, name, icon) in enumerate(self.LANES):
+            y = self._lane_y(li)
+            LH = self._lane_h(li)
+            r = QRectF(self.HEAD, y + 2, self.width() - self.HEAD - 10, LH - 4)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(255, 255, 255, 7))
+            p.drawRoundedRect(r, 6, 6)
+            p.drawPixmap(QPointF(6, y + (LH - 15) / 2), line_icon(icon, 15, "#9FB2CC"))
+            p.setPen(QColor("#9FB2CC"))
+            p.drawText(QRectF(24, y, self.HEAD - 26, LH), Qt.AlignVCenter | Qt.AlignLeft, name)
+            col = QColor(colors[key])
+            for k, it in enumerate(self.data.get(key, [])):
+                a, b = it["a"], it["b"]
+                br = QRectF(self._x(a) + 1, y + 3, max(4.0, self._x(b) - self._x(a) - 2), LH - 6)
+                if key == "video" and k == self.drag_from and self.drag_x is not None:
+                    br.translate(self.drag_x - self._x(a) - br.width() / 2, 0)
+                th = it.get("thumb")
+                if th is not None and not th.isNull():
+                    p.save()
+                    clip = QPainterPath()
+                    clip.addRoundedRect(br, 5, 5)
+                    p.setClipPath(clip)
+                    tw = int(br.height() * th.width() / max(1, th.height()))
+                    sm = th.scaledToHeight(int(br.height()), Qt.SmoothTransformation)
+                    xx = br.left()
+                    while xx < br.right():
+                        p.drawPixmap(QPointF(xx, br.top()), sm)
+                        xx += max(8, tw)
+                    p.fillRect(br, QColor(3, 17, 31, 90))
+                    p.restore()
+                fill = QColor(col)
+                fill.setAlpha(150 if key == "video" and k == self.sel else 70)
+                p.setBrush(fill)
+                p.setPen(QPen(col, 1.4 if key == "video" and k == self.sel else 0.8))
+                p.drawRoundedRect(br, 5, 5)
+                if it.get("slow"):
+                    sa, sb = it["slow"]
+                    sr = QRectF(self._x(sa), y + 3, max(3.0, self._x(sb) - self._x(sa)), LH - 6)
+                    p.setBrush(QColor(155, 227, 255, 110))
+                    p.setPen(Qt.NoPen)
+                    p.drawRect(sr)
+                    p.setPen(QColor(INK))
+                    if sr.width() > 30:
+                        p.drawText(sr.adjusted(0, sr.height() - 16, 0, 0), Qt.AlignCenter, "سلو")
+                if it.get("kill") is not None:
+                    kx = self._x(it["kill"])
+                    p.setPen(QPen(QColor(BAD), 2))
+                    p.drawLine(QPointF(kx, y + 3), QPointF(kx, y + LH - 3))
+                lab = it.get("label", "")
+                if lab and br.width() > 40 and (key != "video" or not it.get("slow")):
+                    p.setPen(QColor("#E8F0FA"))
+                    p.drawText(br.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft,
+                               QFontMetrics(p.font()).elidedText(lab, Qt.ElideRight, int(br.width() - 10)))
+        x = self._x(self.pos)
+        p.setPen(QPen(QColor("#FFFFFF"), 1.6))
+        p.drawLine(QPointF(x, 14), QPointF(x, self.height()))
+        if not self.data.get("video"):
+            p.setPen(QColor(255, 255, 255, 120))
+            p.drawText(QRectF(self.HEAD, self._lane_y(1), self.width() - self.HEAD, self.VIDEO_H), Qt.AlignCenter,
+                       "حط بداية ونهاية على اللقطة واضغط «أضف لقطة» — أو «لقط الأكشن» يسويها لك")
+
+    def _vid_at(self, t):
+        for k, it in enumerate(self.data.get("video", [])):
+            if it["a"] <= t <= it["b"]:
+                return k
+        return -1
+
+    def mousePressEvent(self, e):
+        x, y = e.position().x(), e.position().y()
+        lane = self._lane_at(y)
+        t = self._t(x)
+        if lane >= 0 and self.LANES[lane][0] == "video":
+            k = self._vid_at(t)
+            if k >= 0:
+                self.sel = k
+                self.drag_from = k
+                self.press_x = x
+                self.segClicked.emit(k)
+                self.update()
+                return
+        self.pos = t
+        self.scrubbed.emit(t)
+        self.update()
+
+    def mouseMoveEvent(self, e):
+        if not e.buttons() & Qt.LeftButton:
+            lane = self._lane_at(e.position().y())
+            self.setCursor(Qt.OpenHandCursor if lane >= 0 and self.LANES[lane][0] == "video"
+                           and self._vid_at(self._t(e.position().x())) >= 0 else Qt.PointingHandCursor)
+            return
+        if self.drag_from >= 0:
+            if abs(e.position().x() - self.press_x) > 6:
+                self.drag_x = e.position().x()
+                self.setCursor(Qt.ClosedHandCursor)
+                self.update()
+            return
+        self.pos = self._t(e.position().x())
+        self.scrubbed.emit(self.pos)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.drag_from >= 0 and self.drag_x is not None:
+            to = self._vid_at(self._t(self.drag_x))
+            if to < 0:
+                to = 0 if self.drag_x < self._x(0) + 20 else len(self.data.get("video", [])) - 1
+            if to != self.drag_from:
+                self.segMoved.emit(self.drag_from, to)
+        self.drag_from = -1
+        self.drag_x = None
+        self.update()
+
+
+class ToolTile(QToolButton):
+    def __init__(self, icon, text, tip="", accent=False):
+        super().__init__()
+        self.setObjectName("ToolTileA" if accent else "ToolTile")
+        self.setIcon(QIcon(line_icon(icon, 22, INK if accent else ACCENT2, 1.8)))
+        self.setIconSize(QSize(22, 22))
+        self.setText(text)
+        self.setToolTip(tip or text)
+        self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumSize(78, 58)
+
+
+class HomeCard(QFrame):
+    clicked = Signal()
+
+    def __init__(self, icon, title, sub, hot=False):
+        super().__init__()
+        self.setObjectName("HomeCardHot" if hot else "HomeCard")
+        self.setCursor(Qt.PointingHandCursor)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 20)
+        lay.setSpacing(8)
+        ic = QLabel()
+        ic.setObjectName("HomeIcon")
+        ic.setFixedSize(54, 54)
+        ic.setAlignment(Qt.AlignCenter)
+        ic.setPixmap(line_icon(icon, 28, INK if hot else ACCENT2, 1.9))
+        lay.addWidget(ic, 0, Qt.AlignRight)
+        lay.addStretch(1)
+        t = QLabel(title, objectName="HomeTitle")
+        sbl = QLabel(sub, objectName="Muted")
+        sbl.setWordWrap(True)
+        lay.addWidget(t)
+        lay.addWidget(sbl)
+        self.setMinimumHeight(190)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
 
 
 class SegDelegate(QStyledItemDelegate):
@@ -1834,6 +2398,79 @@ class LiveWorker(QThread):
         self.done.emit(gen, dst if r.returncode == 0 else "", (r.stderr or "")[-600:])
 
 
+# --------------------------------------------------------------------------
+# Intro (logo / name with an animation) before the video
+# --------------------------------------------------------------------------
+def intro_dir() -> Path:
+    p = data_dir() / "intro"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _crop_alpha(img: QImage) -> QImage:
+    import numpy as np
+    img = img.convertToFormat(QImage.Format_ARGB32)
+    w, h = img.width(), img.height()
+    a = np.frombuffer(bytes(img.constBits()), np.uint8).reshape(h, img.bytesPerLine() // 4, 4)[:, :w, 3]
+    ys, xs = np.nonzero(a > 8)
+    if not len(xs):
+        return img
+    pad = int(min(w, h) * 0.02)
+    x0, x1 = max(0, xs.min() - pad), min(w, xs.max() + pad)
+    y0, y1 = max(0, ys.min() - pad), min(h, ys.max() + pad)
+    return img.copy(int(x0), int(y0), int(x1 - x0), int(y1 - y0))
+
+
+def intro_element(s: E.Settings, W: int, H: int) -> QImage:
+    if s.intro_kind == "logo" and s.intro_logo and (intro_dir() / s.intro_logo).exists():
+        return IN.fit_element(QImage(str(intro_dir() / s.intro_logo)), W, H, 0.7, 0.36)
+    txt = (s.intro_text or "").strip() or APP_LATIN
+    L = new_text_layer("plain")
+    L.update(text=txt, font=s.intro_font or "Bebas Neue", size=190, bold=True, color=s.intro_color or "#FFFFFF",
+             shadow=True, outline=False, glow=False, x=0.5, y=0.5, anim_in="none", anim_out="none")
+    img = _crop_alpha(render_layer(L, W * 2, H))      # wide canvas so long names don't wrap
+    return IN.fit_element(img, W, H, 0.86, 0.30)
+
+
+def prepare_intro(s: E.Settings, info: E.MediaInfo, src: str, start: float, tmp: str,
+                  progress=None, cancel=None, preview=False) -> str:
+    """Render the intro for this export (cached). Sets s.intro_clip / s.intro_dur; returns the path."""
+    if not s.intro_on:
+        return ""
+    if s.intro_kind == "video":
+        if s.intro_video and os.path.exists(s.intro_video):
+            s.intro_clip = s.intro_video
+            s.intro_dur = E.probe(s.intro_video).duration or 2.0
+            return s.intro_clip
+        return ""
+    W, H = E.out_dims(s, info)
+    fps = E.out_fps(s, info)
+    if preview:
+        W, H, fps = W // 2 // 2 * 2, H // 2 // 2 * 2, 30
+    key = hashlib.sha1(json.dumps([s.intro_kind, s.intro_text, s.intro_font, s.intro_color, s.intro_glow,
+                                   s.intro_logo, s.intro_anim, s.intro_dur, s.intro_bg, s.intro_sfx,
+                                   src, round(start, 2), W, H, fps], ensure_ascii=False).encode()).hexdigest()[:14]
+    dst = os.path.join(tmp, f"intro_{key}.mp4")
+    if os.path.exists(dst):
+        s.intro_clip = dst
+        return dst
+    frame = None
+    if s.intro_bg == "blur" and src:
+        png = os.path.join(tmp, f"intro_bg_{key}.png")
+        E.run_quiet([E.FFMPEG, "-y", "-v", "error", "-ss", f"{max(0.0, start) + 0.5:.2f}", "-i", src,
+                     "-frames:v", "1", png])
+        if os.path.exists(png):
+            frame = QImage(png)
+    bg = IN.make_background(s.intro_bg, W, H, frame)
+    el = intro_element(s, W, H)
+    ok = IN.render_intro(E.FFMPEG, dst, W, H, fps, float(s.intro_dur or 2.5), s.intro_anim, bg, el,
+                         s.intro_glow or ACCENT, bool(s.intro_sfx), progress, cancel)
+    if ok and os.path.exists(dst):
+        s.intro_clip = dst
+        return dst
+    return ""
+
+
 class ExportWorker(QThread):
     progress = Signal(int, float, str)
     item_done = Signal(int, bool, str)
@@ -1857,6 +2494,11 @@ class ExportWorker(QThread):
             except Exception:  # noqa
                 pass
             threading.Timer(2.0, lambda: p.poll() is None and p.kill()).start()
+
+    def tmp_dir(self):
+        d = os.path.join(tempfile.gettempdir(), "nova_intro")
+        os.makedirs(d, exist_ok=True)
+        return d
 
     def _run_one(self, row, src, info, s, use_gpu):
         dst = E.output_path(src, s)
@@ -1902,6 +2544,9 @@ class ExportWorker(QThread):
             s.trim_start, s.trim_end = ts, te
             s.text_pngs = getattr(self, "texts", {}).get(row, [])
             s.cap_stream = getattr(self, "caps", {}).get(row, [])
+            if s.intro_on:
+                self.progress.emit(row, 0.0, "أجهز الانترو…")
+                prepare_intro(s, info, src, ts, self.tmp_dir(), cancel=lambda: self._cancel)
             ok, dst, err = self._run_one(row, src, info, s, self.use_gpu)
             if not ok and self.use_gpu and not self._cancel:
                 self.progress.emit(row, 0.0, "كرت الشاشة ما زبط، أعيد بالمعالج…")
@@ -1976,6 +2621,10 @@ class MontageWorker(ExportWorker):
 
     def run(self):
         dst = E.montage_path(self.s, self.segments[0]["path"])
+        if self.s.intro_on:
+            self.progress.emit(-1, 0.0, "أجهز الانترو…")
+            sg = self.segments[0]
+            prepare_intro(self.s, sg["info"], sg["path"], sg["start"], self.tmp_dir(), cancel=lambda: self._cancel)
         cmd, length = E.montage_command(self.segments, self.s, dst, self.use_gpu)
         ok, dst, err = self._run_cmd(-1, cmd, length, dst)
         if not ok and self.use_gpu and not self._cancel:
@@ -2187,7 +2836,7 @@ class MainWindow(QMainWindow):
         self.montage_panel_w = self._montage_panel()
         mid.addWidget(self.montage_panel_w)
         mid.setStretchFactor(0, 1)
-        mid.setSizes([700, 150])
+        mid.setSizes([560, 330])
         split.addWidget(mid)
         self._settings_panel()
         self.right_stack = QStackedWidget()
@@ -2196,6 +2845,7 @@ class MainWindow(QMainWindow):
         self.right_stack.addWidget(self.text_panel)
         self.right_stack.addWidget(self.audio_panel)
         self.right_stack.addWidget(self.export_panel)
+        self.right_stack.addWidget(self.cam_panel)
         split.addWidget(self.right_stack)
         split.setStretchFactor(1, 1)
         self.right_stack.setMinimumWidth(420)
@@ -2204,6 +2854,7 @@ class MainWindow(QMainWindow):
         self.main_stack.addWidget(split)
         self.main_stack.addWidget(self._download_page())
         self.main_stack.addWidget(self._publish_page())
+        self.main_stack.addWidget(self._home_page())
         main_col.addWidget(self.main_stack, 1)
         outer.addWidget(self._bottom_bar())
 
@@ -2214,10 +2865,18 @@ class MainWindow(QMainWindow):
 
         self.apply_settings(E.Settings.from_dict(self._load_json("settings.json", {})))
         self.set_page(0)
+        self.set_page(8)
         self._check_tools()
         self.project_path = ""
         self._update_url = f"https://github.com/{GITHUB_REPO}/releases/latest"
         QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save_project)
+        QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.undo)
+        QShortcut(QKeySequence("Ctrl+Y"), self, activated=self.redo)
+        QShortcut(QKeySequence("Ctrl+Shift+Z"), self, activated=self.redo)
+        self._hist, self._hist_i, self._hist_pending, self._hist_busy = [], -1, None, False
+        self.hist_timer = QTimer(self, interval=450)
+        self.hist_timer.timeout.connect(self._hist_tick)
+        QTimer.singleShot(1500, self.hist_timer.start)
         QShortcut(QKeySequence("Ctrl+O"), self, activated=self.open_project)
         self.autosave_timer = QTimer(self, interval=60000)
         self.autosave_timer.timeout.connect(self._autosave)
@@ -2226,8 +2885,191 @@ class MainWindow(QMainWindow):
         ui = self._load_json("ui.json", {})
         if not ui.get("tour_offered"):
             QTimer.singleShot(1200, self._offer_tour)
-        else:
-            QTimer.singleShot(900, self._offer_restore)
+
+    # =====================================================================
+    # 🏠 Home — "وش نسوي اليوم؟"
+    # =====================================================================
+    def _home_page(self):
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setFrameShape(QFrame.NoFrame)
+        outer.addWidget(sc)
+        body = QWidget()
+        sc.setWidget(body)
+        lay = QVBoxLayout(body)
+        lay.setContentsMargins(40, 26, 40, 26)
+        lay.setSpacing(18)
+        self.home_hello = QLabel("", objectName="HomeHello")
+        lay.addWidget(self.home_hello)
+        lay.addWidget(QLabel("اختر وش تبي تسوي — والباقي علينا ✨", objectName="Muted"))
+        grid = QGridLayout()
+        grid.setSpacing(16)
+        acts = [("montage", "مونتاج جديد", "قص لقطاتك، سلو موشن على الكلات، انتقالات وانترو", self._home_new, True),
+                ("stream", "كلبات من ستريم", "حط ستريم طويل — نلقط لك أقوى اللحظات ونقصها تلقائي",
+                 self._home_stream, False),
+                ("tiktok", "حمّل من تيك توك", "تيك توك وإنستقرام بأعلى جودة وبدون علامة", lambda: self.set_page(5),
+                 False),
+                ("send", "انشر مقطع جاهز", "فحص الخوارزمية والكابشن والهاشتاقات وارفعه", self._home_publish, False)]
+        for k, (ic, t, sub, fn, hot) in enumerate(acts):
+            c = HomeCard(ic, t, sub, hot)
+            c.clicked.connect(fn)
+            grid.addWidget(c, 0, k)
+        lay.addLayout(grid)
+        row = QHBoxLayout()
+        row.setSpacing(22)
+        rc = QVBoxLayout()
+        rc.setSpacing(10)
+        rc.addWidget(QLabel("كمّل شغلك", objectName="HomeSection"))
+        self.home_recent = QVBoxLayout()
+        self.home_recent.setSpacing(8)
+        rc.addLayout(self.home_recent)
+        op = QPushButton("  فتح مشروع…", objectName="Chip")
+        op.setIcon(QIcon(line_icon("open", 16)))
+        op.clicked.connect(self.open_project)
+        rc.addWidget(op, 0, Qt.AlignLeft)
+        rc.addStretch(1)
+        row.addLayout(rc, 3)
+        rr = QVBoxLayout()
+        rr.setSpacing(10)
+        rr.addWidget(QLabel("وصفات جاهزة", objectName="HomeSection"))
+        recipes = [("sparkle", "ستايل الستريم", "فلتر Vivid + واقعية + كابشن — للمقاطع العمودية", "stream"),
+                   ("bolt", "مونتاج كلات", "زووم + فلاش + سلو بكيرف «بطل» على كل لقطة", "kills"),
+                   ("film", "يوتيوب 4K", "عرضي بأعلى جودة وبدون كابشن", "yt")]
+        for ic, t, sub, key in recipes:
+            f = QFrame(objectName="Recent")
+            f.setCursor(Qt.PointingHandCursor)
+            h = QHBoxLayout(f)
+            h.setContentsMargins(14, 10, 14, 10)
+            il = QLabel()
+            il.setPixmap(line_icon(ic, 22))
+            h.addWidget(il)
+            col = QVBoxLayout()
+            col.setSpacing(2)
+            col.addWidget(QLabel(t, objectName="CardTitle"))
+            col.addWidget(QLabel(sub, objectName="Muted"))
+            h.addLayout(col, 1)
+            f.mouseReleaseEvent = lambda e, key=key: self._home_recipe(key)
+            rr.addWidget(f)
+        rr.addStretch(1)
+        row.addLayout(rr, 2)
+        lay.addLayout(row, 1)
+        return page
+
+    def _recent_list(self):
+        ui = self._load_json("ui.json", {})
+        return [p for p in ui.get("recent", []) if os.path.exists(p)]
+
+    def _add_recent(self, path):
+        ui = self._load_json("ui.json", {})
+        rec = [p for p in ui.get("recent", []) if p != path]
+        ui["recent"] = ([path] + rec)[:6]
+        self._save_json("ui.json", ui)
+
+    def _home_refresh(self):
+        h = time.localtime().tm_hour
+        greet = "صباح الخير" if 4 <= h < 12 else ("مساء الخير" if h < 18 else "مساء النور")
+        self.home_hello.setText(f"{greet} 👋 وش نسوي اليوم؟")
+        while self.home_recent.count():
+            w = self.home_recent.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        items = []
+        auto = data_dir() / "autosave.vibory"
+        if auto.exists() and not self.listw.count():
+            try:
+                d = json.loads(auto.read_text(encoding="utf-8"))
+                n, m = len(d.get("clips", [])), len(d.get("segments", []))
+                if n:
+                    items.append(("آخر شغل (حفظ تلقائي)", f"{n} مقاطع" + (f" • {m} لقطات" if m else ""),
+                                  str(auto), True, auto.stat().st_mtime))
+            except Exception:  # noqa
+                pass
+        if self.listw.count():
+            items.append(("المشروع المفتوح الحين", self.project_lbl.text(), "", None, time.time()))
+        for p in self._recent_list():
+            items.append((Path(p).stem, str(Path(p).parent), p, False, os.path.getmtime(p)))
+        if not items:
+            self.home_recent.addWidget(QLabel("لسا ما فيه مشاريع — ابدأ من فوق 👆", objectName="Muted"))
+        for title, sub, path, is_auto, mt in items[:6]:
+            f = QFrame(objectName="Recent")
+            f.setCursor(Qt.PointingHandCursor)
+            hl = QHBoxLayout(f)
+            hl.setContentsMargins(14, 10, 14, 10)
+            il = QLabel()
+            il.setPixmap(line_icon("film" if path else "play", 22))
+            hl.addWidget(il)
+            col = QVBoxLayout()
+            col.setSpacing(2)
+            col.addWidget(QLabel(title, objectName="CardTitle"))
+            sl = QLabel(sub, objectName="Muted")
+            col.addWidget(sl)
+            hl.addLayout(col, 1)
+            hl.addWidget(QLabel(time.strftime("%d/%m %H:%M", time.localtime(mt)), objectName="Muted"))
+            if path:
+                f.mouseReleaseEvent = lambda e, p=path, a=is_auto: (self.load_project(p, is_autosave=a),
+                                                                    self.set_page(0))
+            else:
+                f.mouseReleaseEvent = lambda e: self.set_page(0)
+            self.home_recent.addWidget(f)
+
+    def _home_new(self):
+        self.set_page(0)
+        if not self.listw.count():
+            self.add_dialog()
+
+    def _home_stream(self):
+        files, _ = QFileDialog.getOpenFileNames(
+            self, "اختر الستريم (أو أكثر من مقطع)", "", "Videos (*.mp4 *.mkv *.mov *.avi *.webm *.flv *.m4v *.ts)")
+        if not files:
+            return
+        before = self.listw.count()
+        self.add_files(files)
+        if self.listw.count() == before:
+            return
+        self.listw.setCurrentRow(before)
+        self.set_page(0)
+        self.mont_toggle.setChecked(True) if hasattr(self, "mont_toggle") else None
+        QTimer.singleShot(300, lambda: self._find_highlights(len(files) > 1))
+
+    def _home_publish(self):
+        self.set_page(6)
+        if not getattr(self, "pub_path", ""):
+            self._pub_pick()
+
+    def _home_recipe(self, key):
+        s = self.read_settings()
+        if key == "stream":
+            for k in range(self.lut.count()):
+                if "vivid" in (self.lut.itemData(k) or "").lower():
+                    self.lut.setCurrentIndex(k)
+                    break
+            self.status.setText("✨ تم: ستايل الستريم — أضف مقطعك")
+            self.set_page(1)
+        elif key == "kills":
+            for i in range(self.seglist.count()):
+                it = self.seglist.item(i)
+                g = it.data(Qt.UserRole)
+                fx = dict(g.get("fx") or {})
+                fx.update(zoom=True, flash=True, slow=True, slow_curve="hero", slow_speed=0.3, slow_len=1.4,
+                          slow_smooth="flow")
+                g["fx"] = fx
+                it.setData(Qt.UserRole, g)
+            self._recipe_kills = True
+            self._fx_load()
+            self._rebuild_seq()
+            self._update_montage_info()
+            self.status.setText("💥 تم: مونتاج كلات — كل لقطة جديدة تاخذ زووم + فلاش + سلو «بطل»")
+            self.set_page(0)
+        elif key == "yt":
+            if hasattr(self, "layout_cb"):
+                for k in range(self.layout_cb.count()):
+                    if self.layout_cb.itemData(k) == "landscape":
+                        self.layout_cb.setCurrentIndex(k)
+            self.status.setText("🎬 تم: يوتيوب — عرضي بأعلى جودة")
+            self.set_page(4)
 
     # =====================================================================
     # ⬇️ Download page (TikTok / Instagram / YouTube Shorts)
@@ -3040,10 +3882,14 @@ class MainWindow(QMainWindow):
              ("🔊", "الصوت", "تراكات OBS والموسيقى الخلفية"),
              ("🚀", "التصدير", "راجع وطلّع مقطعك"),
              ("⬇️", "التحميل", "جيب مقاطعك من تيك توك وإنستقرام بأعلى جودة"),
-             ("📤", "النشر", "فحص الخوارزمية، الكابشن، وانشر على تيك توك وإنستقرام")]
-    NAV_ORDER = [5, 0, 1, 2, 3, 4, 6]
+             ("📤", "النشر", "فحص الخوارزمية، الكابشن، وانشر على تيك توك وإنستقرام"),
+             ("🎥", "الكام", "مكان الكام، إطارك من OBS، حجمها ولونها"),
+             ("🏠", "الرئيسية", "وش نسوي اليوم؟")]
+    NAV_ORDER = [8, 5, 0, 1, 7, 2, 3, 4, 6]
+    RIGHT_OF = {7: 5}
 
-    NAV_ICONS = {0: "montage", 1: "style", 2: "text", 3: "sound", 4: "export", 5: "download", 6: "publish"}
+    NAV_ICONS = {0: "montage", 1: "style", 2: "text", 3: "sound", 4: "export", 5: "download", 6: "publish",
+                 7: "camera", 8: "home"}
 
     def _header(self):
         """Glass header: brand • floating stage pill • tools • export."""
@@ -3096,7 +3942,9 @@ class MainWindow(QMainWindow):
         tl = QHBoxLayout(tools)
         tl.setContentsMargins(5, 5, 5, 5)
         tl.setSpacing(2)
-        for name, tip, fn in (("save", "حفظ المشروع (Ctrl+S)", self.save_project),
+        for name, tip, fn in (("undo", "تراجع (Ctrl+Z)", lambda: self.undo()),
+                              ("redo", "إعادة (Ctrl+Y)", lambda: self.redo()),
+                              ("save", "حفظ المشروع (Ctrl+S)", self.save_project),
                               ("open", "فتح مشروع (Ctrl+O)", self.open_project),
                               ("help", "شرح البرنامج", self.start_tour)):
             b = QToolButton(objectName="IconBtn")
@@ -3713,7 +4561,6 @@ class MainWindow(QMainWindow):
         dl.clicked.connect(self.remove_segment)
         cl = QPushButton("مسح", objectName="Chip")
         cl.clicked.connect(self.clear_segments)
-        head.addWidget(dl)
         head.addWidget(cl)
         lay.addLayout(head)
         self.seglist = QListWidget()
@@ -3729,9 +4576,148 @@ class MainWindow(QMainWindow):
         self.seglist.itemDoubleClicked.connect(self._jump_segment)
         self.seglist.model().rowsMoved.connect(lambda *_: (self.seglist.viewport().update(),
                                                            self._update_montage_info()))
+        self.seglist.setFixedHeight(SegDelegate.H + 14)
         lay.addWidget(self.seglist)
-        lay.addWidget(self._fx_row())
+        self.seglist.hide()             # the layered timeline shows (and reorders) the shots now
+        lay.insertWidget(0, self._tool_dock())
+        self.layers = LayerTimeline()
+        self.layers.segClicked.connect(self._layer_seg)
+        self.layers.segMoved.connect(self._layer_move)
+        self.layers.scrubbed.connect(self._layer_scrub)
+        lay.addWidget(self.layers)
+        fxr = self._fx_row()
+        lay.addWidget(fxr)
+        fxr.hide()
+        self.layers_timer = QTimer(self, interval=900)
+        self.layers_timer.timeout.connect(self._refresh_layers)
+        self.layers_timer.start()
         return p
+
+    def _tool_dock(self):
+        """Big tool tiles (Focus-style) — the montage tools one click away."""
+        w = QFrame(objectName="Dock")
+        h = QHBoxLayout(w)
+        h.setContentsMargins(8, 6, 8, 6)
+        h.setSpacing(6)
+
+        def sep():
+            f = QFrame(objectName="DockSep")
+            f.setFixedWidth(1)
+            h.addWidget(f)
+        self.tiles = {}
+        groups = [
+            [("target", "لقط الأكشن", "يدور على الكلات واللحظات القوية ويقصها لك", lambda: self._find_highlights(False), True)],
+            [("bolt", "لحظة الكل", "حرّك الشريط على لحظة الكل واضغط", self.set_kill_moment, False),
+             ("slow", "سلو موشن", "سلو بكيرف سرعة — سريع ← بطيء ← سريع، أو ارسم كيرفك", self.open_slowmo, False),
+             ("zoom", "زووم", "زووم على لحظة الكل", None, False),
+             ("shake", "هزة", "هزة كاميرا عند لحظة الكل", None, False),
+             ("flash", "فلاش", "فلاش أبيض عند لحظة الكل", None, False)],
+            [("layout", "للكل", "طبّق إفكتات هذي اللقطة على كل اللقطات", self._fx_apply_all, False),
+             ("play", "جرّب", "رندر سريع للقطة بإفكتاتها", self._fx_preview, False),
+             ("trash", "حذف", "احذف اللقطة المحددة", self.remove_segment, False)],
+        ]
+        for gi, grp in enumerate(groups):
+            if gi:
+                sep()
+            for key, txt, tip, fn, acc in grp:
+                t = ToolTile(key, txt, tip, acc)
+                if fn is None:
+                    t.setCheckable(True)
+                    t.toggled.connect(lambda on, k=key: self._tile_fx(k, on))
+                else:
+                    t.clicked.connect(fn)
+                if key == "slow":
+                    t.setCheckable(True)
+                    t.clicked.connect(lambda _=False, t=t: t.setChecked(bool(
+                        (self._cur_seg_item() and (self._cur_seg_item().data(Qt.UserRole).get("fx") or {}).get("slow")))))
+                self.tiles[key] = t
+                h.addWidget(t)
+        h.addStretch(1)
+        return w
+
+    def _layer_scrub(self, t):
+        vid = (self.layers.data or {}).get("video", [])
+        for k, it in enumerate(vid):
+            if it["a"] <= t <= it["b"]:
+                sg = self.seglist.item(k).data(Qt.UserRole)
+                local, lo, hi = t - it["a"], 0.0, sg["end"] - sg["start"]
+                for _ in range(24):            # invert the speed curve: output time -> source time
+                    mid = (lo + hi) / 2
+                    if E.seg_out_time(sg, mid) < local:
+                        lo = mid
+                    else:
+                        hi = mid
+                if self.seglist.currentRow() != k:
+                    self.seglist.setCurrentRow(k)
+                    self._jump_segment(self.seglist.item(k))
+                self._seek(sg["start"] + lo)
+                return
+
+    def _layer_move(self, a, b):
+        it = self.seglist.takeItem(a)
+        self.seglist.insertItem(b, it)
+        self.seglist.setCurrentRow(b)
+        self.seglist.viewport().update()
+        self._update_montage_info()
+        self._rebuild_seq()
+        self._refresh_layers()
+
+    def _layer_seg(self, k):
+        if 0 <= k < self.seglist.count():
+            self.seglist.setCurrentRow(k)
+            self._jump_segment(self.seglist.item(k))
+
+    def _refresh_layers(self):
+        if not hasattr(self, "layers") or not self.layers.isVisible():
+            return
+        try:
+            segs = self.segments()
+            durs = self._seq_durs()
+            off = self.intro_dur.value() if self.intro_on.isChecked() else 0.0
+            data = {"intro": [{"a": 0.0, "b": off, "label": "انترو"}] if off else []}
+            vid, acc = [], off
+            for k, (sg, d) in enumerate(zip(segs, durs)):
+                it = {"a": acc, "b": acc + d, "label": f"لقطة {k + 1}", "thumb": sg.get("thumb")}
+                fx = E.seg_fx(sg)
+                if fx:
+                    t0, A, B, extra = E.seg_timing(sg)
+                    it["kill"] = acc + E.seg_out_time(sg, t0)
+                    if fx.get("slow"):
+                        it["slow"] = (acc + A, acc + A + (B - A) + extra)
+                vid.append(it)
+                acc += d
+            total = acc if segs else 0.0
+            data["video"] = vid
+            data["text"] = []
+            for L in self.text_layers:
+                a = off + float(L.get("start") or 0)
+                b = off + float(L.get("end") or 0) if float(L.get("end") or 0) > 0 else total
+                lab = "صورة" if L.get("type") == "image" else (L.get("text") or "").replace("\n", " ")
+                data["text"].append({"a": a, "b": max(a + 0.2, b), "label": lab})
+            data["cap"] = []
+            if segs and getattr(self, "cap_show", None) is not None and self.cap_show.isChecked():
+                for ln in self._cap_words_montage_cached():
+                    data["cap"].append({"a": off + ln[0]["s"], "b": off + ln[-1]["e"],
+                                        "label": " ".join(w["w"] for w in ln)})
+            data["music"] = [{"a": off, "b": total, "label": "🎵 " + self.music_name}] \
+                if self.music_name and total else []
+            data["total"] = max(total, 1.0)
+            self.layers.sel = self.seglist.currentRow()
+            self.layers.set_data(data)
+        except Exception:  # noqa — a drawing helper must never break editing
+            pass
+
+    def _cap_words_montage_cached(self):
+        key = (tuple((sg["path"], sg["start"], sg["end"]) for sg in self.segments()), id(self.transcripts),
+               len(self.transcripts) if hasattr(self.transcripts, "__len__") else 0)
+        if getattr(self, "_capc_key", None) != key:
+            try:
+                n = int(self.cap_style.get("words", 4))
+                self._capc = CAP.chunk(self._cap_words_montage()[0], n)
+            except Exception:  # noqa
+                self._capc = []
+            self._capc_key = key
+        return self._capc
 
     # ---- montage logic
     def _mark_text(self):
@@ -3787,6 +4773,9 @@ class MainWindow(QMainWindow):
         self._sync_marks()
 
     def _append_segment(self, path, info, a, b, fx=None, update=True):
+        if fx is None and getattr(self, "_recipe_kills", False):
+            fx = dict(zoom=True, flash=True, slow=True, slow_curve="hero", slow_speed=0.3, slow_len=1.4,
+                      slow_smooth="flow")
         seg = {"path": path, "info": info, "start": round(a, 2), "end": round(b, 2),
                "thumb": None, "fx": fx or {}}
         it = QListWidgetItem()
@@ -3835,6 +4824,10 @@ class MainWindow(QMainWindow):
             tg.toggled.connect(lambda on, k=k: self._fx_set(k, on))
             self.fx_toggles[k] = tg
             h.addWidget(tg)
+        self.slow_btn = QPushButton("🐢 كيرف السلو", objectName="Accent")
+        self.slow_btn.setToolTip("سلو موشن بكيرف سرعة: سريع ← بطيء ← سريع، أو ارسم كيرفك")
+        self.slow_btn.clicked.connect(self.open_slowmo)
+        h.addWidget(self.slow_btn)
         h.addStretch(1)
         kb = QPushButton("لحظة الكل (K)", objectName="Chip")
         kb.setToolTip("حرّك الشريط على لحظة الكل بالضبط واضغط — الإفكتات تصير عندها")
@@ -3861,6 +4854,11 @@ class MainWindow(QMainWindow):
         fx = (it.data(Qt.UserRole).get("fx") or {}) if it else {}
         for k, tg in self.fx_toggles.items():
             tg.set_now(bool(fx.get(k)))
+        for k, t in getattr(self, "tiles", {}).items():
+            if k in ("zoom", "shake", "flash", "slow"):
+                t.blockSignals(True)
+                t.setChecked(bool(fx.get(k)))
+                t.blockSignals(False)
         if it:
             at = fx.get("at")
             self.fx_lbl.setText(f"💥 لقطة {self.seglist.currentRow() + 1}" +
@@ -3878,6 +4876,48 @@ class MainWindow(QMainWindow):
         self._rebuild_seq()
         self._update_montage_info()
 
+    def _tile_fx(self, k, on):
+        if not self._cur_seg_item():
+            self.tiles[k].blockSignals(True)
+            self.tiles[k].setChecked(False)
+            self.tiles[k].blockSignals(False)
+            self.status.setText("اختر لقطة من المونتاج أول")
+            return
+        self.fx_toggles[k].set_now(on)
+        self._fx_set(k, on)
+
+    def open_slowmo(self):
+        it = self._cur_seg_item()
+        if not it:
+            QMessageBox.information(self, APP_NAME, "اختر لقطة من المونتاج أول.")
+            return
+        sg = it.data(Qt.UserRole)
+        dlg = SlowMoDialog(self, sg)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        if dlg.removed:
+            fx = dict(sg.get("fx") or {})
+            fx["slow"] = False
+            new = {"__all__": False, "fx": fx}
+        else:
+            new = {"__all__": dlg.all_cb.isChecked(), "fx": dlg.result_fx()}
+        keys = ("slow", "slow_curve", "slow_speed", "slow_len", "slow_smooth", "slow_points")
+        targets = range(self.seglist.count()) if new["__all__"] else [self.seglist.currentRow()]
+        for i in targets:
+            x = self.seglist.item(i)
+            g = x.data(Qt.UserRole)
+            fx = dict(g.get("fx") or {})
+            for k in keys:
+                if k in new["fx"]:
+                    fx[k] = new["fx"][k]
+                else:
+                    fx.pop(k, None)
+            g["fx"] = fx
+            x.setData(Qt.UserRole, g)
+        self._fx_load()
+        self._rebuild_seq()
+        self._update_montage_info()
+
     def _fx_apply_all(self):
         it = self._cur_seg_item()
         if not it:
@@ -3889,6 +4929,9 @@ class MainWindow(QMainWindow):
             fx = dict(sg.get("fx") or {})
             for k in ("zoom", "shake", "flash", "slow"):
                 fx[k] = bool(src.get(k))
+            for k in ("slow_curve", "slow_speed", "slow_len", "slow_smooth", "slow_points"):
+                if k in src:
+                    fx[k] = src[k]
             sg["fx"] = fx
             x.setData(Qt.UserRole, sg)
         self._rebuild_seq()
@@ -4165,18 +5208,44 @@ class MainWindow(QMainWindow):
         return w
 
     # ---------------- pages ----------------
-    PAGE_VIEWS = {0: [3, 2], 1: [0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2]}
-    PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1}
-    LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
+    PAGE_VIEWS = {0: [3, 2], 1: [0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2], 7: [1, 2, 0]}
+    PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1, 7: 1}
+    LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 7: 0}
+
+    def _fade_in(self, w):
+        """Quick, soft fade when a panel changes (skipped for anything holding a video surface)."""
+        try:
+            from PySide6.QtWidgets import QGraphicsOpacityEffect
+            from PySide6.QtCore import QPropertyAnimation, QEasingCurve
+        except Exception:  # noqa
+            return
+        eff = QGraphicsOpacityEffect(w)
+        w.setGraphicsEffect(eff)
+        an = QPropertyAnimation(eff, b"opacity", w)
+        an.setDuration(220)
+        an.setStartValue(0.0)
+        an.setEndValue(1.0)
+        an.setEasingCurve(QEasingCurve.OutCubic)
+        an.finished.connect(lambda: w.setGraphicsEffect(None))
+        an.start()
+        w._fade_anim = an
 
     def set_page(self, i):
+        if getattr(self, "page", None) != i and hasattr(self, "right_stack"):
+            QTimer.singleShot(0, lambda: [self._fade_in(x) for x in
+                                          ((self.main_stack.currentWidget(),) if i in (5, 6, 8)
+                                           else (self.left_stack, self.right_stack))])
         self.page = i
         self.page_group.button(i).setChecked(True)
         ic, ttl, sub = self.PAGES[i]
         self.page_title.setText(f"{ic}  {ttl}")
         self.page_sub.setText(sub)
-        self.export_btn.setVisible(i < 5)
-        if i >= 5:
+        self.export_btn.setVisible(i not in (5, 6, 8))
+        if i == 8:
+            self.main_stack.setCurrentIndex(3)
+            self._home_refresh()
+            return
+        if i in (5, 6):
             self.main_stack.setCurrentIndex(i - 4)
             if i == 6:
                 if self.last_out and self.last_out != self.pub_path and os.path.exists(self.last_out):
@@ -4188,7 +5257,7 @@ class MainWindow(QMainWindow):
             return
         self.main_stack.setCurrentIndex(0)
         self.left_stack.setCurrentIndex(self.LEFT_OF[i])
-        self.right_stack.setCurrentIndex(i)
+        self.right_stack.setCurrentIndex(self.RIGHT_OF.get(i, i))
         ic, ttl, sub = self.PAGES[i]
         self.page_title.setText(f"{ic}  {ttl}")
         self.page_sub.setText(sub)
@@ -4454,6 +5523,7 @@ class MainWindow(QMainWindow):
         self.text_panel, lay_t = self._scroll_panel()
         self.audio_panel, lay_a = self._scroll_panel()
         self.export_panel, lay_e = self._scroll_panel()
+        self.cam_panel, lay_c = self._scroll_panel()
 
         # style
         f, c = card("🎨", "الستايل", "اختر ستايل جاهز، بعدين عدّل على ذوقك")
@@ -4473,7 +5543,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(f)
 
         # facecam protection
-        f, c = card("🎥", "الفيس كام", "خلّ وجهك مثل ما هو — بدون أي فلتر أو تعديل")
+        f, c = card("🎥", "مكان الكام", "البرنامج يلقى الكام ويخليها مثل ما هي — بدون فلتر")
         self.protect = Toggle("احمِ الفيس كام (يبقى أصلي 100%)")
         self.protect.toggled.connect(self.schedule_preview)
         c.addWidget(self.protect)
@@ -4492,7 +5562,7 @@ class MainWindow(QMainWindow):
                                       tip="لو إطار OBS حقك أو اسمك طالع برا المربع، كبّر هذا")
         c.addWidget(self.face_pad)
         add_card_reset(f, self.face_pad.reset, "رجّع توسيع التحديد للأساسي")
-        lay.addWidget(f)
+        lay_c.addWidget(f)
 
         # colour
         f, c = card("🌈", "الألوان")
@@ -4626,7 +5696,7 @@ class MainWindow(QMainWindow):
         fl = QVBoxLayout(self.face_box)
         fl.setContentsMargins(0, 4, 0, 0)
         fl.setSpacing(10)
-        fh_ = QLabel("مكان الكاميرا يتحدد من بطاقة «الفيس كام» فوق", objectName="Hint")
+        fh_ = QLabel("حجم الكاميرا ومكانها من قسم «الكام»", objectName="Hint")
         fh_.setWordWrap(True)
         fl.addWidget(fh_)
         self.face_ratio = LabeledSlider("حجم الكاميرا من الشاشة", 0.25, 0.55, 0.4, fmt=pct)
@@ -4635,7 +5705,7 @@ class MainWindow(QMainWindow):
         self.face_pos.addItem("الكاميرا فوق", True)
         self.face_pos.addItem("الكاميرا تحت", False)
         fl.addWidget(self.face_pos)
-        c.addWidget(self.face_box)
+        # (face_box goes to the cam page)
 
         # stream layout
         self.stream_box = QWidget()
@@ -4657,7 +5727,6 @@ class MainWindow(QMainWindow):
         cpl = QVBoxLayout(self.cam_place_box)
         cpl.setContentsMargins(0, 0, 0, 0)
         cpl.setSpacing(10)
-        stl.addWidget(self.cam_place_box)
         stl = cpl
         for w in (self.cam_w, self.cam_x, self.cam_y):
             stl.addWidget(w)
@@ -4676,12 +5745,17 @@ class MainWindow(QMainWindow):
         orow2.addWidget(ovb)
         orow2.addWidget(ovx)
         stl.addLayout(orow2)
+        self.ov_hole_btn = QPushButton("حدد فتحة الكام بنفسك", objectName="Chip")
+        self.ov_hole_btn.setToolTip("لو الكام ما جات في مكانها داخل الإطار: ارسم مستطيل على الفتحة")
+        self.ov_hole_btn.clicked.connect(self._pick_overlay_hole)
+        self.ov_hole_btn.hide()
+        stl.addWidget(self.ov_hole_btn)
         self.border_box = QWidget()
         bl = QHBoxLayout(self.border_box)
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(QLabel("أو حد بسيط:"))
         self.cam_border = QComboBox()
-        for tt, v in [("بدون", "none"), ("أبيض", "white"), ("أسود", "black"), ("أحمر", "accent")]:
+        for tt, v in [("بدون", "none"), ("أبيض", "white"), ("أسود", "black"), ("أزرق NOVA", "accent")]:
             self.cam_border.addItem(tt, v)
         bl.addWidget(self.cam_border, 1)
         stl.addWidget(self.border_box)
@@ -4698,14 +5772,38 @@ class MainWindow(QMainWindow):
         ccl.addWidget(self.face_lut)
         self.face_str = LabeledSlider("قوة فلتر الكاميرا", 0, 2, 0.7, fmt=pct)
         ccl.addWidget(self.face_str)
-        c.addWidget(self.cam_color_box)
         self.layout_card = f
         add_card_reset(f, self._reset_layout,
                        "رجّع إعدادات الشكل للأساسي (حجم ومكان الكام واللعب).\n"
                        "وتقدر بعد تختار نفس الشكل مرة ثانية من القائمة")
         lay.addWidget(f)
 
+        # ---- cam page: frame, size, colour
+        f, c = card("🖼️", "إطار الكام وحجمها", "حط إطارك من OBS (PNG أو WEBM) والكام تنحط داخله تلقائيًا")
+        self.cam_layout_hint = QLabel("الإطار وحجم الكام يشتغلون مع شكل «ستايل الستريم» أو «فيس كام + اللعب».",
+                                      objectName="Hint")
+        self.cam_layout_hint.setWordWrap(True)
+        c.addWidget(self.cam_layout_hint)
+        self.cam_to_stream = QPushButton("حوّله لستايل الستريم", objectName="Accent")
+        self.cam_to_stream.clicked.connect(
+            lambda: self.layout_cb.setCurrentIndex(self.layout_cb.findData("vertical_stream")))
+        c.addWidget(self.cam_to_stream)
+        c.addWidget(self.cam_place_box)
+        c.addWidget(self.face_box)
+        self.cam_card = f
+        add_card_reset(f, self._reset_cam, "رجّع حجم الكام ومكانها للأساسي (الإطار يبقى)")
+        lay_c.addWidget(f)
+        f, c = card("🌈", "لون الكام", "فلتر خفيف للكام لحالها")
+        c.addWidget(self.cam_color_box)
+        self.cam_color_hint = QLabel("الكام محمية (أصلية 100%) — طفّي الحماية من «مكان الكام» لو تبي تلوّنها.",
+                                     objectName="Muted")
+        self.cam_color_hint.setWordWrap(True)
+        c.addWidget(self.cam_color_hint)
+        lay_c.addWidget(f)
+        lay_c.addStretch(1)
+
         # text & logos
+        self._build_intro_card(lay_t)
         self._build_caption_style_card(lay_t)
         self._build_text_card(lay_t)
         nx2 = QPushButton("التالي: الصوت  ←", objectName="Accent")
@@ -5923,6 +7021,7 @@ class MainWindow(QMainWindow):
         self.project_lbl.setText(Path(path).stem)
         self.setWindowTitle(f"{Path(path).stem} — {APP_LATIN} {VERSION}")
         self.status.setText(f"💾 انحفظ المشروع: {Path(path).name}")
+        self._add_recent(path)
 
     def open_project(self):
         path, _ = QFileDialog.getOpenFileName(self, "فتح مشروع", "", "NOVA Project (*.nova *.vibory)")
@@ -5962,6 +7061,7 @@ class MainWindow(QMainWindow):
             self.apply_settings(E.Settings.from_dict(data["settings"]))
         self._update_montage_info()
         if not is_autosave:
+            self._add_recent(path)
             self.project_path = path
             self.project_lbl.setText(Path(path).stem)
             self.setWindowTitle(f"{Path(path).stem} — {APP_LATIN} {VERSION}")
@@ -5971,6 +7071,390 @@ class MainWindow(QMainWindow):
         if missing:
             QMessageBox.warning(self, APP_NAME, "هذي المقاطع ما لقيتها (يمكن انتقلت أو انحذفت):\n\n" +
                                 "\n".join(Path(m).name for m in missing))
+
+    # ---------------- intro ----------------
+    def _build_intro_card(self, lay):
+        f, c = card("🎬", "الانترو", "انترو من عندك، أو اسمك وشعارك بأنيميشن — أو بدون")
+        self.intro_on = Toggle("")          # internal state (the choice below drives it)
+        self.intro_on.hide()
+        seg = QHBoxLayout()
+        seg.setSpacing(4)
+        self.intro_kind_g = QButtonGroup(self)
+        for i, (t, k) in enumerate((("بدون انترو", "none"), ("انترو من عندي", "video"),
+                                    ("اسمك", "text"), ("شعارك", "logo"))):
+            bt = QPushButton(t, objectName="Seg")
+            bt.setCheckable(True)
+            bt.kind = k
+            self.intro_kind_g.addButton(bt, i)
+            seg.addWidget(bt)
+        self.intro_kind_g.button(0).setChecked(True)
+        self.intro_kind_g.idClicked.connect(lambda *_: self._intro_kind_changed())
+        c.addLayout(seg)
+        self.intro_body = QWidget()
+        b = QVBoxLayout(self.intro_body)
+        b.setContentsMargins(0, 4, 0, 0)
+        b.setSpacing(10)
+        # text
+        self.intro_text_box = QWidget()
+        tb = QVBoxLayout(self.intro_text_box)
+        tb.setContentsMargins(0, 0, 0, 0)
+        tb.setSpacing(8)
+        self.intro_text = QLineEdit()
+        self.intro_text.setPlaceholderText("اسمك — مثال: VIBORY أو @iivibory")
+        tb.addWidget(self.intro_text)
+        fr = QHBoxLayout()
+        self.intro_font = QComboBox()
+        fill_font_combo(self.intro_font)
+        i = self.intro_font.findData("Bebas Neue")
+        self.intro_font.setCurrentIndex(max(0, i))
+        fr.addWidget(self.intro_font, 1)
+        self.intro_color = self._color_btn(lambda: None)
+        self.intro_color.setToolTip("لون النص")
+        fr.addWidget(self.intro_color)
+        tb.addLayout(fr)
+        b.addWidget(self.intro_text_box)
+        # logo
+        self.intro_logo_box = QWidget()
+        lb = QHBoxLayout(self.intro_logo_box)
+        lb.setContentsMargins(0, 0, 0, 0)
+        self.intro_logo_lbl = QLabel("ما اخترت شعار", objectName="Muted")
+        lb.addWidget(self.intro_logo_lbl, 1)
+        pk = QPushButton("اختر شعار (PNG)", objectName="Chip")
+        pk.clicked.connect(self._intro_pick_logo)
+        lb.addWidget(pk)
+        b.addWidget(self.intro_logo_box)
+        self.intro_logo_name = ""
+        # video
+        self.intro_video_box = QWidget()
+        vb = QVBoxLayout(self.intro_video_box)
+        vb.setContentsMargins(0, 0, 0, 0)
+        vb.setSpacing(8)
+        vr = QHBoxLayout()
+        self.intro_video_cb = QComboBox()
+        self.intro_video_cb.setToolTip("الانتروهات اللي استوردتها — تنحفظ هنا عشان ما تستوردها كل مرة")
+        vr.addWidget(self.intro_video_cb, 1)
+        pv = QPushButton("استيراد انترو…", objectName="Accent")
+        pv.clicked.connect(self._intro_pick_video)
+        vr.addWidget(pv)
+        dv = QPushButton("✕", objectName="Chip")
+        dv.setToolTip("شيل الانترو هذا من القائمة")
+        dv.clicked.connect(self._intro_remove_video)
+        vr.addWidget(dv)
+        vb.addLayout(vr)
+        self.intro_video_lbl = QLabel("MP4 أو MOV أو WEBM — يتحط قبل مقطعك بنفس مقاسه", objectName="Muted")
+        self.intro_video_lbl.setWordWrap(True)
+        vb.addWidget(self.intro_video_lbl)
+        b.addWidget(self.intro_video_box)
+        self.intro_video_path = ""
+        self._intro_fill_videos()
+        # animation
+        self.intro_anim_box = QWidget()
+        ab = QVBoxLayout(self.intro_anim_box)
+        ab.setContentsMargins(0, 0, 0, 0)
+        ab.setSpacing(8)
+        ab.addWidget(QLabel("الأنيميشن"))
+        grid = QGridLayout()
+        grid.setSpacing(5)
+        self.intro_anim_g = QButtonGroup(self)
+        for i, (k, t) in enumerate(IN.ANIMS):
+            bt = QPushButton(t, objectName="Chip")
+            bt.setCheckable(True)
+            bt.key = k
+            self.intro_anim_g.addButton(bt, i)
+            grid.addWidget(bt, i // 2, i % 2)
+        self.intro_anim_g.button(0).setChecked(True)
+        ab.addLayout(grid)
+        self.intro_dur = LabeledSlider("المدة", 1.5, 4.0, 2.5, scale=10, fmt=lambda v: f"{v:.1f} ث")
+        ab.addWidget(self.intro_dur)
+        br = QHBoxLayout()
+        br.addWidget(QLabel("الخلفية"))
+        self.intro_bg = QComboBox()
+        for t, v in (("أول لقطة من مقطعك (ضبابية)", "blur"), ("سماء NOVA الليلية", "night"), ("أسود", "black")):
+            self.intro_bg.addItem(t, v)
+        br.addWidget(self.intro_bg, 1)
+        ab.addLayout(br)
+        gr = QHBoxLayout()
+        gr.addWidget(QLabel("لون التوهج"))
+        self.intro_glow = self._color_btn(lambda: None)
+        self._set_btn_color(self.intro_glow, ACCENT)
+        gr.addWidget(self.intro_glow)
+        gr.addStretch(1)
+        self.intro_sfx = Toggle("صوت ووووش")
+        self.intro_sfx.set_now(True)
+        gr.addWidget(self.intro_sfx)
+        ab.addLayout(gr)
+        b.addWidget(self.intro_anim_box)
+        self.intro_prev_btn = QPushButton("معاينة الانترو", objectName="Accent")
+        self.intro_prev_btn.setIcon(QIcon(line_icon("play", 16, "#DFF5FF")))
+        self.intro_prev_btn.clicked.connect(self._intro_preview)
+        b.addWidget(self.intro_prev_btn)
+        c.addWidget(self.intro_body)
+        lay.addWidget(f)
+        self._intro_vis()
+
+    def _intro_kind(self):
+        bt = self.intro_kind_g.checkedButton()
+        k = bt.kind if bt else "none"
+        return k if k != "none" else "text"
+
+    def _intro_kind_changed(self):
+        bt = self.intro_kind_g.checkedButton()
+        self.intro_on.set_now(bool(bt) and bt.kind != "none")
+        if bt and bt.kind == "video" and not self.intro_video_cb.currentData():
+            QTimer.singleShot(0, self._intro_pick_video)
+        self._intro_vis()
+
+    def _intro_fill_videos(self, select=None):
+        cur = select if select is not None else self.intro_video_cb.currentData()
+        self.intro_video_cb.blockSignals(True)
+        self.intro_video_cb.clear()
+        for p in sorted(intro_dir().glob("intro_*")):
+            if p.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm", ".m4v"):
+                self.intro_video_cb.addItem(p.stem.split("__", 1)[-1], str(p))
+        if not self.intro_video_cb.count():
+            self.intro_video_cb.addItem("ما فيه انترو — اضغط «استيراد»", "")
+        i = self.intro_video_cb.findData(cur or "")
+        self.intro_video_cb.setCurrentIndex(max(0, i))
+        self.intro_video_cb.blockSignals(False)
+
+    def _intro_remove_video(self):
+        p = self.intro_video_cb.currentData()
+        if p and os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        self._intro_fill_videos()
+
+    def _intro_vis(self):
+        on = self.intro_on.isChecked()
+        k = self._intro_kind()
+        self.intro_body.setVisible(on)
+        self.intro_text_box.setVisible(k == "text")
+        self.intro_logo_box.setVisible(k == "logo")
+        self.intro_video_box.setVisible(k == "video")
+        self.intro_anim_box.setVisible(k != "video")
+
+    def _intro_pick_logo(self):
+        f, _ = QFileDialog.getOpenFileName(self, "اختر شعارك", "", "Images (*.png *.webp *.jpg *.jpeg)")
+        if not f:
+            return
+        name = "logo_" + hashlib.sha1(Path(f).read_bytes()).hexdigest()[:10] + Path(f).suffix.lower()
+        shutil.copy(f, intro_dir() / name)
+        self.intro_logo_name = name
+        self.intro_logo_lbl.setText("✓ " + Path(f).name)
+
+    def _intro_pick_video(self):
+        f, _ = QFileDialog.getOpenFileName(self, "استيراد انترو", "", "Video (*.mp4 *.mov *.mkv *.webm *.m4v)")
+        if not f:
+            if not self.intro_video_cb.currentData():
+                self.intro_kind_g.button(0).setChecked(True)
+                self._intro_kind_changed()
+            return
+        safe = re.sub(r"[^\w\- ]+", "_", Path(f).stem)[:40] or "intro"
+        dst = intro_dir() / f"intro_{hashlib.sha1(f.encode()).hexdigest()[:6]}__{safe}{Path(f).suffix.lower()}"
+        try:
+            shutil.copy(f, dst)
+        except OSError as ex:
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أستورد الانترو:\n{ex}")
+            return
+        self._intro_fill_videos(select=str(dst))
+        self.intro_kind_g.button(1).setChecked(True)
+        self.intro_on.set_now(True)
+        self._intro_vis()
+
+    def _intro_settings_into(self, st: E.Settings):
+        st.intro_on = self.intro_on.isChecked()
+        st.intro_kind = self._intro_kind()
+        st.intro_text = self.intro_text.text()
+        st.intro_font = self.intro_font.currentData() or "Bebas Neue"
+        st.intro_color = self.intro_color.color
+        st.intro_glow = self.intro_glow.color
+        st.intro_logo = self.intro_logo_name
+        st.intro_video = self.intro_video_cb.currentData() or ""
+        bt = self.intro_anim_g.checkedButton()
+        st.intro_anim = bt.key if bt else "zoom_punch"
+        st.intro_dur = self.intro_dur.value()
+        st.intro_bg = self.intro_bg.currentData() or "blur"
+        st.intro_sfx = self.intro_sfx.isChecked()
+        return st
+
+    def _intro_apply(self, st: E.Settings):
+        self.intro_on.set_now(bool(st.intro_on))
+        kinds = ["none", "video", "text", "logo"]
+        k = st.intro_kind if st.intro_on and st.intro_kind in kinds else "none"
+        self.intro_kind_g.button(kinds.index(k)).setChecked(True)
+        self.intro_text.setText(st.intro_text or "")
+        self.intro_font.setCurrentIndex(max(0, self.intro_font.findData(st.intro_font or "Bebas Neue")))
+        self._set_btn_color(self.intro_color, st.intro_color or "#FFFFFF")
+        self._set_btn_color(self.intro_glow, st.intro_glow or ACCENT)
+        self.intro_logo_name = st.intro_logo or ""
+        self.intro_logo_lbl.setText("✓ شعارك" if self.intro_logo_name else "ما اخترت شعار")
+        self._intro_fill_videos(select=st.intro_video or "")
+        if st.intro_anim in IN.ANIM_KEYS:
+            self.intro_anim_g.button(IN.ANIM_KEYS.index(st.intro_anim)).setChecked(True)
+        self.intro_dur.setValue(float(st.intro_dur or 2.5), silent=True)
+        self.intro_bg.setCurrentIndex(max(0, self.intro_bg.findData(st.intro_bg or "blur")))
+        self.intro_sfx.set_now(bool(st.intro_sfx))
+        self._intro_vis()
+
+    def _intro_preview(self):
+        if self._intro_kind() == "video":
+            p = self.intro_video_cb.currentData()
+            if p and os.path.exists(p):
+                self._intro_preview_ready(p)
+            return
+        st = self.read_settings()
+        st.intro_on = True
+        src, info, start = "", None, 0.0
+        segs = self.segments()
+        if segs:
+            src, info, start = segs[0]["path"], segs[0]["info"], segs[0]["start"]
+        elif self.listw.count():
+            d = self.listw.currentItem().data(Qt.UserRole) if self.listw.currentItem() else \
+                self.listw.item(0).data(Qt.UserRole)
+            src, info, start = d["path"], d["info"], d["ts"]
+        if info is None:
+            info = E.MediaInfo(width=1080, height=1920, fps=30, duration=0)
+            st.intro_bg = "night" if st.intro_bg == "blur" else st.intro_bg
+        self.intro_prev_btn.setEnabled(False)
+        self.intro_prev_btn.setText("أجهز المعاينة…")
+        tmp = os.path.join(tempfile.gettempdir(), "nova_intro")
+        os.makedirs(tmp, exist_ok=True)
+        w = FuncWorker(lambda: prepare_intro(st, info, src, start, tmp, preview=True))
+        w.result.connect(self._intro_preview_ready)
+        self._workers.append(w)
+        w.start()
+
+    def _intro_preview_ready(self, path):
+        self.intro_prev_btn.setEnabled(True)
+        self.intro_prev_btn.setText("معاينة الانترو")
+        if isinstance(path, Exception) or not path:
+            QMessageBox.warning(self, APP_NAME, f"ما قدرت أسوي المعاينة:\n{path}")
+            return
+        if not HAVE_MM:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle("معاينة الانترو")
+        v = QVBoxLayout(dlg)
+        vw = QVideoWidget()
+        vw.setMinimumSize(300, 533)
+        v.addWidget(vw, 1)
+        pl = QMediaPlayer(dlg)
+        ao = QAudioOutput(dlg)
+        pl.setAudioOutput(ao)
+        pl.setVideoOutput(vw)
+        pl.setLoops(QMediaPlayer.Infinite)
+        pl.setSource(QUrl.fromLocalFile(path))
+        dlg.resize(380, 700)
+        pl.play()
+        dlg.finished.connect(pl.stop)
+        dlg.exec()
+
+    # ---------------- undo / redo ----------------
+    def _hist_state(self) -> str:
+        sd = self.read_settings().to_dict()
+        for k in ("text_pngs", "cap_stream", "output_dir", "intro_clip"):
+            sd.pop(k, None)
+        segs = [{"path": sg["path"], "start": round(sg["start"], 3), "end": round(sg["end"], 3),
+                 "fx": sg.get("fx") or {}} for sg in self.segments()]
+        trims = [[d["path"], round(d["ts"], 3), round(d["te"], 3)]
+                 for d in (self.listw.item(k).data(Qt.UserRole) for k in range(self.listw.count()))]
+        return json.dumps({"s": sd, "g": segs, "t": trims}, sort_keys=True, ensure_ascii=False, default=str)
+
+    def _hist_tick(self):
+        if self._hist_busy or self._loading or self.export_worker:
+            return
+        try:
+            cur = self._hist_state()
+        except Exception:  # noqa
+            return
+        if not self._hist:
+            self._hist, self._hist_i = [cur], 0
+            return
+        if cur == self._hist[self._hist_i]:
+            self._hist_pending = None
+            return
+        if cur != self._hist_pending:          # still changing: wait until it settles
+            self._hist_pending = cur
+            return
+        del self._hist[self._hist_i + 1:]
+        self._hist.append(cur)
+        if len(self._hist) > 120:
+            self._hist.pop(0)
+        self._hist_i = len(self._hist) - 1
+        self._hist_pending = None
+
+    def _text_focus(self):
+        w = QApplication.focusWidget()
+        return w if isinstance(w, (QLineEdit, QPlainTextEdit, QTextEdit)) else None
+
+    def undo(self):
+        w = self._text_focus()
+        if w is not None:
+            w.undo()
+            return
+        if self._hist_pending and self._hist and self._hist_pending != self._hist[self._hist_i]:
+            self._hist_tick()
+            self._hist_tick()
+        if self._hist_i <= 0:
+            self.status.setText("↶ ما فيه شي أتراجع عنه")
+            return
+        self._hist_i -= 1
+        self._hist_restore(self._hist[self._hist_i])
+        self.status.setText(f"↶ تراجعت خطوة  •  باقي {self._hist_i} خطوة")
+
+    def redo(self):
+        w = self._text_focus()
+        if w is not None:
+            w.redo()
+            return
+        if self._hist_i >= len(self._hist) - 1:
+            self.status.setText("↷ ما فيه شي أرجعه")
+            return
+        self._hist_i += 1
+        self._hist_restore(self._hist[self._hist_i])
+        self.status.setText("↷ رجّعت الخطوة")
+
+    def _hist_restore(self, state: str):
+        self._hist_busy = True
+        try:
+            d = json.loads(state)
+            sd = dict(d["s"])
+            st = E.Settings.from_dict(sd)
+            st.output_dir = self.out_dir.text()
+            self.apply_settings(st)
+            trims = {p: (a, b) for p, a, b in d.get("t", [])}
+            for k in range(self.listw.count()):
+                it = self.listw.item(k)
+                dd = it.data(Qt.UserRole)
+                if dd["path"] in trims:
+                    dd["ts"], dd["te"] = trims[dd["path"]]
+                    it.setData(Qt.UserRole, dd)
+            want = d.get("g", [])
+            have = [{"path": sg["path"], "start": round(sg["start"], 3), "end": round(sg["end"], 3),
+                     "fx": sg.get("fx") or {}} for sg in self.segments()]
+            if want != have:
+                infos = {self.listw.item(k).data(Qt.UserRole)["path"]: self.listw.item(k).data(Qt.UserRole)["info"]
+                         for k in range(self.listw.count())}
+                self.seglist.clear()
+                for sg in want:
+                    info = infos.get(sg["path"]) or (E.probe(sg["path"]) if os.path.exists(sg["path"]) else None)
+                    if info is not None:
+                        self._append_segment(sg["path"], info, sg["start"], sg["end"], sg.get("fx") or {},
+                                             update=False)
+                self._update_montage_info()
+            try:
+                self._txt_refresh_list()
+            except Exception:  # noqa
+                pass
+            self.schedule_preview()
+            # store what the UI really shows now, so rounding doesn't create a fake new step
+            self._hist[self._hist_i] = self._hist_state()
+            self._hist_pending = None
+        finally:
+            self._hist_busy = False
 
     def _autosave(self):
         if self.listw.count():
@@ -6258,13 +7742,15 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"ما قدرت أضيف الإطار:\n{ex}")
             return
         codec = E.overlay_codec(name)
-        probe_png = str(E.OVERLAY_DIR / name)
+        frames = [str(E.OVERLAY_DIR / name)]
         if codec:
-            probe_png = os.path.join(self.tmp, "overlay_first.png")
-            if not E.overlay_first_frame(name, codec, probe_png):
+            shutil.rmtree(os.path.join(self.tmp, "ovframes"), ignore_errors=True)
+            frames = E.overlay_frames(name, codec, os.path.join(self.tmp, "ovframes"))
+            if not frames:
                 QMessageBox.warning(self, APP_NAME, "ما قدرت أقرأ ملف الإطار.")
                 return
-        size, hole = FC.overlay_info(probe_png)
+        self._ov_frames = frames
+        size, hole = FC.overlay_info(frames)
         if not size:
             QMessageBox.warning(self, APP_NAME, "ما قدرت أقرأ الإطار.")
             return
@@ -6272,10 +7758,13 @@ class MainWindow(QMainWindow):
         full = hole == [0, 0, 1, 1]
         self.ov_lbl.setText(f"الإطار{' المتحرك' if codec else ''}: {name}" +
                             ("" if full else "  ✓ لقيت الفتحة"))
+        self.ov_hole_btn.show()
         if full:
-            QMessageBox.information(self, APP_NAME,
-                                    "ما لقيت فتحة شفافة بالنص، فبحط الإطار فوق الكام كامل.\n"
-                                    "الأفضل يكون الإطار (PNG أو WEBM شفاف) وفيه مكان الكام شفاف.")
+            r = QMessageBox.question(self, APP_NAME,
+                                     "ما قدرت ألقى فتحة الكام في الإطار تلقائيًا.\n"
+                                     "تبي تحددها بنفسك؟ (ترسم مستطيل على مكان الكام)")
+            if r == QMessageBox.Yes:
+                QTimer.singleShot(0, self._pick_overlay_hole)
         if self.layout_cb.currentData() != "vertical_stream":
             self.layout_cb.setCurrentIndex(self.layout_cb.findData("vertical_stream"))
         self._update_visibility()
@@ -6283,7 +7772,39 @@ class MainWindow(QMainWindow):
         self._set_view(1)
         self.schedule_preview()
 
+    def _pick_overlay_hole(self):
+        ov = self.cam_overlay
+        if not ov.get("name"):
+            return
+        frames = getattr(self, "_ov_frames", None)
+        if not frames or not all(os.path.exists(f) for f in frames):
+            frames = E.overlay_frames(ov["name"], ov.get("codec", ""), os.path.join(self.tmp, "ovframes")) \
+                if ov.get("codec") else [str(E.OVERLAY_DIR / ov["name"])]
+            self._ov_frames = frames
+        if not frames:
+            return
+        # show the most complete frame on a checkerboard so the see-through part is obvious
+        src = QImage(frames[-1])
+        bg = QPixmap(src.size())
+        p = QPainter(bg)
+        t = 24
+        for yy in range(0, src.height(), t):
+            for xx in range(0, src.width(), t):
+                p.fillRect(xx, yy, t, t, QColor("#2A3A52") if (xx // t + yy // t) % 2 else QColor("#1A2638"))
+        p.drawImage(0, 0, src)
+        p.end()
+        hole = ov.get("hole") or [0.1, 0.1, 0.8, 0.8]
+        dlg = FacecamDialog(self, bg, hole if hole != [0, 0, 1, 1] else [0.1, 0.1, 0.8, 0.8])
+        dlg.setWindowTitle("حدد فتحة الكام داخل الإطار")
+        if dlg.exec() == QDialog.Accepted:
+            r = [round(float(v), 4) for v in dlg.picker.r]
+            if r[2] > 0.02 and r[3] > 0.02:
+                ov["hole"] = r
+                self.ov_lbl.setText(f"الإطار{' المتحرك' if ov.get('codec') else ''}: {ov['name']}  ✓ الفتحة محددة")
+                self.schedule_preview()
+
     def _clear_overlay(self):
+        self.ov_hole_btn.hide()
         self.cam_overlay = {"name": "", "size": [0, 0], "hole": [], "codec": ""}
         self.ov_lbl.setText("بدون إطار")
         self._update_visibility()
@@ -6341,8 +7862,18 @@ class MainWindow(QMainWindow):
             self._reset_layout()
         self._layout_switched = False
 
+    def _reset_cam(self, *_):
+        reset_sliders(self.cam_place_box)
+        reset_sliders(self.face_box)
+        self.face_pos.setCurrentIndex(0)
+        if not self.cam_overlay["name"]:
+            self.cam_border.setCurrentIndex(0)
+        self.schedule_preview()
+
     def _reset_layout(self, *_):
         reset_sliders(self.layout_card)
+        reset_sliders(self.cam_place_box)
+        reset_sliders(self.face_box)
         self.face_pos.setCurrentIndex(0)
         if not self.cam_overlay["name"]:
             self.cam_border.setCurrentIndex(0)
@@ -6364,6 +7895,8 @@ class MainWindow(QMainWindow):
         self.schedule_live()
 
     def _update_visibility(self, *_):
+        if hasattr(self, "ov_hole_btn"):
+            self.ov_hole_btn.setVisible(bool(self.cam_overlay.get("name")))
         lay = self.layout_cb.currentData()
         self.res_box.setVisible(lay == "landscape")
         self.zoom.setVisible(lay in ("vertical_blur", "vertical_stream", "vertical_game"))
@@ -6373,15 +7906,26 @@ class MainWindow(QMainWindow):
         self.stream_box.setVisible(lay in ("vertical_stream", "vertical_game"))
         self.cam_place_box.setVisible(lay == "vertical_stream")
         self.stream_hint.setText(
-            "خلفية ضبابية، واللعب بالنص، والكام فوقه بإطارك — مكان الكام يتحدد من بطاقة «الفيس كام» فوق"
+            "خلفية ضبابية، واللعب بالنص، والكام فوقه بإطارك — الإطار وحجم الكام من قسم «الكام»"
             if lay == "vertical_stream" else
             "اللعب بالنص وفوقه وتحته نسخة ضبابية من اللعبة — تحكم بطول اللعب ومكانه وتكبيره. "
             "وتقدر تكتب اسمك في المساحة الضبابية من بطاقة «النصوص»")
         self.border_box.setVisible(not self.cam_overlay["name"])
         prot = self.protect.isChecked()
         self.cam_color_box.setVisible(lay in ("vertical_facecam", "vertical_stream") and not prot)
+        if hasattr(self, "cam_layout_hint"):
+            camlay = lay in ("vertical_stream", "vertical_facecam")
+            self.cam_layout_hint.setVisible(not camlay)
+            self.cam_to_stream.setVisible(not camlay)
+            self.cam_color_hint.setVisible(prot or not camlay)
+            self.cam_color_hint.setText(
+                "الكام محمية (أصلية 100%) — طفّي الحماية من «مكان الكام» لو تبي تلوّنها." if prot else
+                "لون الكام يشتغل مع شكل «ستايل الستريم» أو «فيس كام + اللعب».")
 
     def read_settings(self) -> E.Settings:
+        return self._intro_settings_into(self._read_settings_base())
+
+    def _read_settings_base(self) -> E.Settings:
         return E.Settings(
             lut=self.lut.currentData() or "", lut_strength=self.lut_str.value(),
             contrast=self.contrast.value(), brightness=self.bright.value(),
@@ -6414,6 +7958,8 @@ class MainWindow(QMainWindow):
 
     def apply_settings(self, s: E.Settings):
         self._loading = True
+        if hasattr(self, "intro_on"):
+            self._intro_apply(s)
         self._fill_luts(select=s.lut, face_select=s.facecam_lut)
         for w, v in ((self.lut_str, s.lut_strength), (self.contrast, s.contrast),
                      (self.bright, s.brightness), (self.sat, s.saturation), (self.vib, s.vibrance),
