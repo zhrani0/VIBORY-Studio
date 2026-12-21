@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QShortcut, QKeySequence, QFontDatabase, QImage, QFontMetricsF
 from PySide6.QtWidgets import (QPlainTextEdit, QTextEdit, QColorDialog, QToolButton, QTableWidget,
-                               QTableWidgetItem, QHeaderView)
+                               QTableWidgetItem, QHeaderView, QMenu)
+from PySide6.QtGui import QCursor
 from PySide6.QtGui import QTextLayout, QTextOption
 import re
 from PySide6.QtCore import QPoint
@@ -55,7 +56,7 @@ except Exception:  # noqa
 APP_NAME = "NOVA Studio"
 APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "2.1"
+VERSION = "2.2"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
@@ -265,6 +266,12 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import QByteArray
 
 ICON_PATHS = {
+    "range": '<path d="M4 6v12M20 6v12"/><rect x="7" y="8" width="10" height="8" rx="1.5"/>',
+    "glitch": '<path d="M3 7h9M14 7h7M3 12h5M10 12h11M3 17h12M17 17h4"/>',
+    "rgb": '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/><circle cx="12" cy="15" r="5"/>',
+    "bw": '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+    "blur": '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6" opacity=".5"/><circle cx="12" cy="12" r="9" opacity=".25"/>',
+    "zoomout": '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8 11h6"/>',
     "gamepad": '<path d="M7 9h10a4 4 0 0 1 4 4v1a3 3 0 0 1-5.2 2L14 14h-4l-1.8 2A3 3 0 0 1 3 14v-1a4 4 0 0 1 4-4z"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.5" cy="12" r=".6" fill="currentColor"/><circle cx="17.5" cy="13.5" r=".6" fill="currentColor"/>',
     "home": '<path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
     "slow": '<circle cx="12" cy="13" r="7"/><path d="M12 9v4l2.5 2"/><path d="M10 3h4"/>',
@@ -2179,11 +2186,17 @@ class Timeline(QWidget):
         self.update()
 
 
+FX_LABELS = [("slow", "سلو"), ("zoom", "زووم"), ("shake", "هزة"), ("flash", "فلاش"), ("glitch", "قلتش"),
+             ("rgb", "RGB"), ("bw", "أبيض وأسود"), ("blur", "بلر"), ("zoomout", "زووم آوت")]
+
+
 class LayerTimeline(QWidget):
     """Layered montage timeline: intro / video / texts / captions / music lanes."""
     segClicked = Signal(int)
     segMoved = Signal(int, int)
     scrubbed = Signal(float)
+    rangeChanged = Signal(int, float, float)
+    rangeDone = Signal()
     LANES = [("intro", "انترو", "intro"), ("video", "فيديو", "film"), ("text", "نصوص", "text"),
              ("cap", "كابشن", "chat"), ("music", "موسيقى", "music")]
     LANE_H, HEAD = 24, 78
@@ -2196,6 +2209,8 @@ class LayerTimeline(QWidget):
         self.sel = -1
         self.drag_from = -1
         self.drag_x = None
+        self.range_edit = False
+        self.rdrag = None          # (seg index, "a"|"b")
         self.setMinimumHeight(self._lane_y(len(self.LANES)) + 4)
         self.setMouseTracking(True)
         self.setLayoutDirection(Qt.LeftToRight)
@@ -2291,6 +2306,24 @@ class LayerTimeline(QWidget):
                     p.setPen(QColor(INK))
                     if sr.width() > 30:
                         p.drawText(sr.adjusted(0, sr.height() - 16, 0, 0), Qt.AlignCenter, "سلو")
+                if it.get("range"):
+                    ra, rb = it["range"]
+                    rr = QRectF(self._x(ra), y + 1, max(4.0, self._x(rb) - self._x(ra)), LH - 2)
+                    p.setBrush(QColor(251, 146, 60, 95))
+                    p.setPen(QPen(QColor("#FB923C"), 2))
+                    p.drawRoundedRect(rr, 4, 4)
+                    if self.range_edit and k == self.sel:
+                        for hx in (rr.left(), rr.right()):
+                            p.setPen(Qt.NoPen)
+                            p.setBrush(QColor("#FB923C"))
+                            p.drawRoundedRect(QRectF(hx - 4, y - 1, 8, LH + 2), 3, 3)
+                            p.setBrush(QColor(INK))
+                            p.drawRect(QRectF(hx - 0.8, y + LH / 2 - 6, 1.6, 12))
+                    nm = it.get("fxnames") or "اختر أنيميشن"
+                    if rr.width() > 34:
+                        p.setPen(QColor("#FFFFFF"))
+                        p.drawText(rr.adjusted(4, 0, -4, 0), Qt.AlignCenter,
+                                   QFontMetrics(p.font()).elidedText(nm, Qt.ElideRight, int(rr.width() - 8)))
                 if it.get("kill") is not None:
                     kx = self._x(it["kill"])
                     p.setPen(QPen(QColor(BAD), 2))
@@ -2300,6 +2333,22 @@ class LayerTimeline(QWidget):
                     p.setPen(QColor("#E8F0FA"))
                     p.drawText(br.adjusted(6, 0, -4, 0), Qt.AlignVCenter | Qt.AlignLeft,
                                QFontMetrics(p.font()).elidedText(lab, Qt.ElideRight, int(br.width() - 10)))
+        li = [k for k, _, _ in self.LANES].index("video")
+        vy = self._lane_y(li) + self.VIDEO_H / 2
+        vids = self.data.get("video", [])
+        for k, it in enumerate(vids[:-1]):
+            if it.get("tr"):           # transition marker between this shot and the next
+                bx = (it["b"] + vids[k + 1]["a"]) / 2
+                bx = self._x(bx)
+                dm = QPainterPath()
+                dm.moveTo(bx, vy - 8)
+                dm.lineTo(bx + 8, vy)
+                dm.lineTo(bx, vy + 8)
+                dm.lineTo(bx - 8, vy)
+                dm.closeSubpath()
+                p.setPen(QPen(QColor(INK), 1.4))
+                p.setBrush(QColor(ACCENT2))
+                p.drawPath(dm)
         x = self._x(self.pos)
         p.setPen(QPen(QColor("#FFFFFF"), 1.6))
         p.drawLine(QPointF(x, 14), QPointF(x, self.height()))
@@ -2314,8 +2363,28 @@ class LayerTimeline(QWidget):
                 return k
         return -1
 
+    def _range_handle(self, x, y):
+        if not self.range_edit:
+            return None
+        vid = self.data.get("video", [])
+        if not (0 <= self.sel < len(vid)) or not vid[self.sel].get("range"):
+            return None
+        li = [k for k, _, _ in self.LANES].index("video")
+        if not (self._lane_y(li) - 4 <= y <= self._lane_y(li) + self.VIDEO_H + 4):
+            return None
+        ra, rb = vid[self.sel]["range"]
+        if abs(x - self._x(ra)) < 9:
+            return "a"
+        if abs(x - self._x(rb)) < 9:
+            return "b"
+        return None
+
     def mousePressEvent(self, e):
         x, y = e.position().x(), e.position().y()
+        h = self._range_handle(x, y)
+        if h:
+            self.rdrag = (self.sel, h)
+            return
         lane = self._lane_at(y)
         t = self._t(x)
         if lane >= 0 and self.LANES[lane][0] == "video":
@@ -2332,7 +2401,23 @@ class LayerTimeline(QWidget):
         self.update()
 
     def mouseMoveEvent(self, e):
+        if self.rdrag and e.buttons() & Qt.LeftButton:
+            k, h = self.rdrag
+            it = self.data["video"][k]
+            t = min(it["b"], max(it["a"], self._t(e.position().x())))
+            ra, rb = it["range"]
+            if h == "a":
+                ra = min(t, rb - 0.15)
+            else:
+                rb = max(t, ra + 0.15)
+            it["range"] = (ra, rb)
+            self.rangeChanged.emit(k, ra, rb)
+            self.update()
+            return
         if not e.buttons() & Qt.LeftButton:
+            if self._range_handle(e.position().x(), e.position().y()):
+                self.setCursor(Qt.SizeHorCursor)
+                return
             lane = self._lane_at(e.position().y())
             self.setCursor(Qt.OpenHandCursor if lane >= 0 and self.LANES[lane][0] == "video"
                            and self._vid_at(self._t(e.position().x())) >= 0 else Qt.PointingHandCursor)
@@ -2348,6 +2433,10 @@ class LayerTimeline(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, e):
+        if self.rdrag:
+            self.rdrag = None
+            self.rangeDone.emit()
+            return
         if self.drag_from >= 0 and self.drag_x is not None:
             to = self._vid_at(self._t(self.drag_x))
             if to < 0:
@@ -2369,7 +2458,7 @@ class ToolTile(QToolButton):
         self.setToolTip(tip or text)
         self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(78, 58)
+        self.setMinimumSize(72, 58)
 
 
 class HomeCard(QFrame):
@@ -4136,12 +4225,13 @@ class MainWindow(QMainWindow):
              ("⬇️", "التحميل", "جيب مقاطعك من تيك توك وإنستقرام بأعلى جودة"),
              ("📤", "النشر", "فحص الخوارزمية، الكابشن، وانشر على تيك توك وإنستقرام"),
              ("🎥", "الكام", "مكان الكام، إطارك من OBS، حجمها ولونها"),
-             ("🏠", "الرئيسية", "وش نسوي اليوم؟")]
-    NAV_ORDER = [8, 5, 0, 1, 7, 2, 3, 4, 6]
-    RIGHT_OF = {7: 5}
+             ("🏠", "الرئيسية", "وش نسوي اليوم؟"),
+             ("✨", "الأنيميشن", "حدد جزء من اللقطة وحط عليه سلو، زووم، قلتش، وانتقالات")]
+    NAV_ORDER = [8, 5, 0, 9, 1, 7, 2, 3, 4, 6]
+    RIGHT_OF = {7: 5, 9: 0}
 
     NAV_ICONS = {0: "montage", 1: "style", 2: "text", 3: "sound", 4: "export", 5: "download", 6: "publish",
-                 7: "camera", 8: "home"}
+                 7: "camera", 8: "home", 9: "sparkle"}
 
     def _header(self):
         """Glass header: brand • floating stage pill • tools • export."""
@@ -4837,6 +4927,8 @@ class MainWindow(QMainWindow):
         self.layers.segClicked.connect(self._layer_seg)
         self.layers.segMoved.connect(self._layer_move)
         self.layers.scrubbed.connect(self._layer_scrub)
+        self.layers.rangeChanged.connect(self._layer_range)
+        self.layers.rangeDone.connect(self._layer_range_done)
         lay.addWidget(self.layers)
         fxr = self._fx_row()
         lay.addWidget(fxr)
@@ -4847,46 +4939,160 @@ class MainWindow(QMainWindow):
         return p
 
     def _tool_dock(self):
-        """Big tool tiles (Focus-style) — the montage tools one click away."""
-        w = QFrame(objectName="Dock")
-        h = QHBoxLayout(w)
-        h.setContentsMargins(8, 6, 8, 6)
-        h.setSpacing(6)
-
-        def sep():
-            f = QFrame(objectName="DockSep")
-            f.setFixedWidth(1)
-            h.addWidget(f)
+        """Tool tiles under the preview: cutting tools on «المونتاج», effects on «الأنيميشن»."""
         self.tiles = {}
-        groups = [
-            [("target", "لقط الأكشن", "يدور على الكلات واللحظات القوية ويقصها لك", lambda: self._find_highlights(False), True)],
-            [("bolt", "لحظة الكل", "حرّك الشريط على لحظة الكل واضغط", self.set_kill_moment, False),
-             ("slow", "سلو موشن", "سلو بكيرف سرعة — سريع ← بطيء ← سريع، أو ارسم كيرفك", self.open_slowmo, False),
-             ("zoom", "زووم", "زووم على لحظة الكل", None, False),
-             ("shake", "هزة", "هزة كاميرا عند لحظة الكل", None, False),
-             ("flash", "فلاش", "فلاش أبيض عند لحظة الكل", None, False)],
-            [("layout", "للكل", "طبّق إفكتات هذي اللقطة على كل اللقطات", self._fx_apply_all, False),
-             ("play", "جرّب", "رندر سريع للقطة بإفكتاتها", self._fx_preview, False),
-             ("trash", "حذف", "احذف اللقطة المحددة", self.remove_segment, False)],
-        ]
-        for gi, grp in enumerate(groups):
-            if gi:
-                sep()
-            for key, txt, tip, fn, acc in grp:
-                t = ToolTile(key, txt, tip, acc)
-                if fn is None:
-                    t.setCheckable(True)
-                    t.toggled.connect(lambda on, k=key: self._tile_fx(k, on))
-                else:
-                    t.clicked.connect(fn)
-                if key == "slow":
-                    t.setCheckable(True)
-                    t.clicked.connect(lambda _=False, t=t: t.setChecked(bool(
-                        (self._cur_seg_item() and (self._cur_seg_item().data(Qt.UserRole).get("fx") or {}).get("slow")))))
-                self.tiles[key] = t
-                h.addWidget(t)
-        h.addStretch(1)
-        return w
+        self.dock_stack = QStackedWidget()
+
+        def build(groups):
+            w = QFrame(objectName="Dock")
+            h = QHBoxLayout(w)
+            h.setContentsMargins(8, 6, 8, 6)
+            h.setSpacing(6)
+            for gi, grp in enumerate(groups):
+                if gi:
+                    f = QFrame(objectName="DockSep")
+                    f.setFixedWidth(1)
+                    h.addWidget(f)
+                for key, txt, tip, fn, acc in grp:
+                    t = ToolTile(key, txt, tip, acc)
+                    if fn is None:
+                        t.setCheckable(True)
+                        t.toggled.connect(lambda on, k=key: self._tile_fx(k, on))
+                    else:
+                        t.clicked.connect(fn)
+                    if key in ("slow", "range"):
+                        t.setCheckable(True)
+                    self.tiles[key] = t
+                    h.addWidget(t)
+            h.addStretch(1)
+            sc = QScrollArea()
+            sc.setWidget(w)
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.NoFrame)
+            sc.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            sc.setFixedHeight(w.sizeHint().height() + 10)
+            return sc
+
+        cut = [[("target", "لقط الأكشن", "يدور على الكلات واللحظات القوية ويقصها لك",
+                 lambda: self._find_highlights(False), True)],
+               [("sparkle", "الأنيميشن ←", "روح لقسم الأنيميشن: سلو، زووم، قلتش، انتقالات…",
+                 lambda: self.set_page(9), False),
+                ("play", "جرّب", "رندر سريع للقطة", self._fx_preview, False),
+                ("trash", "حذف", "احذف اللقطة المحددة", self.remove_segment, False)]]
+        anim = [[("range", "حدد جزء", "حدد جزء من اللقطة (اسحب الحدين يمين ويسار على التايملاين)\n"
+                  "والإفكتات تصير على هذا الجزء بس", self._toggle_range, True)],
+                [("slow", "سلو موشن", "سلو بكيرف سرعة — اضغط عشان تختار الكيرف", self.open_slowmo, False),
+                 ("zoom", "زووم", "زووم داخل", None, False),
+                 ("zoomout", "زووم آوت", "يبدأ مقرّب ويطلع", None, False),
+                 ("shake", "هزة", "هزة كاميرا", None, False),
+                 ("flash", "فلاش", "فلاش أبيض", None, False)],
+                [("glitch", "قلتش", "تقطيع ألوان وتشويش", None, False),
+                 ("rgb", "RGB", "انفصال ألوان", None, False),
+                 ("bw", "أبيض وأسود", "يصير أبيض وأسود", None, False),
+                 ("blur", "بلر", "تغبيش", None, False)],
+                [("trans", "انتقال", "الانتقال بعد هذي اللقطة", self._pick_transition, False),
+                 ("bolt", "لحظة الكل", "بدون «حدد جزء»: الإفكت يصير عند لحظة الكل (حرّك الشريط واضغط)",
+                  self.set_kill_moment, False)],
+                [("layout", "للكل", "طبّق أنيميشن هذي اللقطة على كل اللقطات", self._fx_apply_all, False),
+                 ("play", "جرّب", "رندر سريع للقطة بأنيميشنها", self._fx_preview, False)]]
+        self.dock_stack.addWidget(build(cut))
+        self.dock_stack.addWidget(build(anim))
+        self.dock_stack.setFixedHeight(max(self.dock_stack.widget(0).height(), self.dock_stack.widget(1).height()))
+        return self.dock_stack
+
+    def _cur_sg(self):
+        it = self._cur_seg_item()
+        return (it, it.data(Qt.UserRole)) if it else (None, None)
+
+    def _store_sg(self, it, sg):
+        it.setData(Qt.UserRole, sg)
+        self._fx_load()
+        self._rebuild_seq()
+        self._update_montage_info()
+        self._refresh_layers()
+
+    def _toggle_range(self):
+        it, sg = self._cur_sg()
+        if not it:
+            self.tiles["range"].setChecked(False)
+            self.status.setText("اختر لقطة من التايملاين أول")
+            return
+        fx = dict(sg.get("fx") or {})
+        if fx.get("range"):
+            fx.pop("range")
+            self.status.setText("شلت تحديد الجزء — الأنيميشن يرجع على لحظة الكل")
+        else:
+            d = sg["end"] - sg["start"]
+            vid = (self.layers.data or {}).get("video", [])
+            k = self.seglist.currentRow()
+            mid = d / 2
+            if 0 <= k < len(vid) and vid[k]["a"] <= self.layers.pos <= vid[k]["b"]:
+                mid = self._out_to_src(sg, self.layers.pos - vid[k]["a"])
+            a = max(0.0, min(d - 0.3, mid - 1.0))
+            b = min(d, a + 2.0)
+            fx["range"] = [round(sg["start"] + a, 3), round(sg["start"] + b, 3)]
+            self.status.setText("✂ اسحب الحدّين البرتقاليين على التايملاين — وبعدين اختر الأنيميشن")
+        sg["fx"] = fx
+        self._store_sg(it, sg)
+
+    def _out_to_src(self, sg, local):
+        lo, hi = 0.0, sg["end"] - sg["start"]
+        for _ in range(24):
+            m = (lo + hi) / 2
+            if E.seg_out_time(sg, m) < local:
+                lo = m
+            else:
+                hi = m
+        return lo
+
+    def _layer_range(self, k, a_out, b_out):
+        """Timeline handles moved -> store the part in source seconds."""
+        if not (0 <= k < self.seglist.count()):
+            return
+        it = self.seglist.item(k)
+        sg = it.data(Qt.UserRole)
+        vid = self.layers.data.get("video", [])
+        base = vid[k]["a"]
+        fx = dict(sg.get("fx") or {})
+        ra = self._out_to_src(sg, a_out - base)       # the block is drawn with the current effects
+        rb = self._out_to_src(sg, b_out - base)
+        fx["range"] = [round(sg["start"] + min(ra, rb), 3), round(sg["start"] + max(ra, rb), 3)]
+        sg["fx"] = fx
+        it.setData(Qt.UserRole, sg)
+        self.status.setText(f"✂ الجزء: {fmt_time(fx['range'][0])} ← {fmt_time(fx['range'][1])}")
+
+    def _layer_range_done(self):
+        self._rebuild_seq()
+        self._update_montage_info()
+        self._refresh_layers()
+
+    def _pick_transition(self):
+        it, sg = self._cur_sg()
+        if not it:
+            self.status.setText("اختر لقطة أول")
+            return
+        if self.seglist.currentRow() >= self.seglist.count() - 1:
+            self.status.setText("هذي آخر لقطة — الانتقال يكون بين لقطة واللي بعدها")
+            return
+        m = QMenu(self)
+        cur = sg.get("tr") or "default"
+        opts = [("default", "مثل الكل (" + self.trans_cb.currentText() + ")"), ("none", "✂️ بدون انتقال")]
+        opts += [(k, t) for k, t in E.TRANSITION_NAMES if k not in ("none",)]
+        for k, t in opts:
+            a = m.addAction(t)
+            a.setCheckable(True)
+            a.setChecked(k == cur)
+            a.triggered.connect(lambda _=False, k=k: self._set_transition(k))
+        m.exec(QCursor.pos())
+
+    def _set_transition(self, k):
+        it, sg = self._cur_sg()
+        if not it:
+            return
+        sg["tr"] = "" if k == "default" else k
+        self._store_sg(it, sg)
+        name = dict(E.TRANSITION_NAMES).get(k, "مثل الكل")
+        self.status.setText(f"الانتقال بعد لقطة {self.seglist.currentRow() + 1}: {name}")
 
     def _layer_scrub(self, t):
         vid = (self.layers.data or {}).get("video", [])
@@ -4928,18 +5134,25 @@ class MainWindow(QMainWindow):
             durs = self._seq_durs()
             off = self.intro_dur.value() if self.intro_on.isChecked() else 0.0
             data = {"intro": [{"a": 0.0, "b": off, "label": "انترو"}] if off else []}
-            vid, acc = [], off
+            vid = []
+            starts, mtotal = E.montage_offsets(segs, durs, self.read_settings_light())
             for k, (sg, d) in enumerate(zip(segs, durs)):
-                it = {"a": acc, "b": acc + d, "label": f"لقطة {k + 1}", "thumb": sg.get("thumb")}
+                acc = off + starts[k]
+                it = {"a": acc, "b": acc + d, "label": f"لقطة {k + 1}", "thumb": sg.get("thumb"),
+                      "tr": E.seg_transition(segs, k, self.read_settings_light()) if k < len(segs) - 1 else ""}
                 fx = E.seg_fx(sg)
+                rg = E.seg_range(sg)
+                if rg:
+                    it["range"] = (acc + E.seg_out_time(sg, rg[0]), acc + E.seg_out_time(sg, rg[1]))
+                    it["fxnames"] = " + ".join(n for k, n in FX_LABELS if fx.get(k))
                 if fx:
                     t0, A, B, extra = E.seg_timing(sg)
-                    it["kill"] = acc + E.seg_out_time(sg, t0)
+                    if not rg:
+                        it["kill"] = acc + E.seg_out_time(sg, t0)
                     if fx.get("slow"):
                         it["slow"] = (acc + A, acc + A + (B - A) + extra)
                 vid.append(it)
-                acc += d
-            total = acc if segs else 0.0
+            total = off + mtotal if segs else 0.0
             data["video"] = vid
             data["text"] = []
             for L in self.text_layers:
@@ -5108,7 +5321,7 @@ class MainWindow(QMainWindow):
         for k, tg in self.fx_toggles.items():
             tg.set_now(bool(fx.get(k)))
         for k, t in getattr(self, "tiles", {}).items():
-            if k in ("zoom", "shake", "flash", "slow"):
+            if k in E.FX_KEYS or k == "range":
                 t.blockSignals(True)
                 t.setChecked(bool(fx.get(k)))
                 t.blockSignals(False)
@@ -5134,10 +5347,12 @@ class MainWindow(QMainWindow):
             self.tiles[k].blockSignals(True)
             self.tiles[k].setChecked(False)
             self.tiles[k].blockSignals(False)
-            self.status.setText("اختر لقطة من المونتاج أول")
+            self.status.setText("اختر لقطة من التايملاين أول")
             return
-        self.fx_toggles[k].set_now(on)
+        if k in self.fx_toggles:
+            self.fx_toggles[k].set_now(on)
         self._fx_set(k, on)
+        self._refresh_layers()
 
     def open_slowmo(self):
         it = self._cur_seg_item()
@@ -5180,7 +5395,7 @@ class MainWindow(QMainWindow):
             x = self.seglist.item(i)
             sg = x.data(Qt.UserRole)
             fx = dict(sg.get("fx") or {})
-            for k in ("zoom", "shake", "flash", "slow"):
+            for k in E.FX_KEYS:
                 fx[k] = bool(src.get(k))
             for k in ("slow_curve", "slow_speed", "slow_len", "slow_smooth", "slow_points"):
                 if k in src:
@@ -5461,9 +5676,9 @@ class MainWindow(QMainWindow):
         return w
 
     # ---------------- pages ----------------
-    PAGE_VIEWS = {0: [3, 2, 4], 1: [4, 0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2], 7: [4, 1, 2, 0]}
-    PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1, 7: 1}
-    LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 7: 0}
+    PAGE_VIEWS = {0: [3, 2, 4], 9: [3, 2], 1: [4, 0, 1, 2], 2: [1, 2], 3: [2, 1], 4: [1, 2], 7: [4, 1, 2, 0]}
+    PAGE_DEFAULT = {0: 3, 1: 0, 2: 1, 3: 2, 4: 1, 7: 1, 9: 3}
+    LEFT_OF = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3, 7: 0, 9: 0}
 
     def _fade_in(self, w):
         """Quick, soft fade when a panel changes (skipped for anything holding a video surface)."""
@@ -5514,12 +5729,16 @@ class MainWindow(QMainWindow):
         ic, ttl, sub = self.PAGES[i]
         self.page_title.setText(f"{ic}  {ttl}")
         self.page_sub.setText(sub)
-        self.montage_panel_w.setVisible(i == 0)
+        self.montage_panel_w.setVisible(i in (0, 9))
         self.marks_row.setVisible(i == 0)
+        if hasattr(self, "dock_stack"):
+            self.dock_stack.setCurrentIndex(1 if i == 9 else 0)
+            self.layers.range_edit = i == 9
+            self.layers.update()
         allowed = self.PAGE_VIEWS[i]
         for vid in (0, 1, 2, 3):
             self.view_group.button(vid).setVisible(vid in allowed)
-        seq = i != 0 and self.seglist.count() > 0
+        seq = i not in (0, 9) and self.seglist.count() > 0
         self.tl.setVisible(not seq)
         self.seq_tl.setVisible(seq)
         if seq:
@@ -7226,16 +7445,22 @@ class MainWindow(QMainWindow):
 
     def _cap_words_montage(self):
         segs, durs = self.segments(), self._seq_durs()
-        td = self._montage_td(durs)
-        out, off = [], 0.0
-        for sg, d in zip(segs, durs):
+        starts, total = E.montage_offsets(segs, durs, self.read_settings_light())
+        out = []
+        for sg, off in zip(segs, starts):
             for i, w in enumerate(self.transcripts.get(sg["path"]) or []):
                 if w["e"] > sg["start"] and w["s"] < sg["end"]:
                     ws = E.seg_out_time(sg, max(0.0, w["s"] - sg["start"]))
                     we = E.seg_out_time(sg, min(sg["end"], w["e"]) - sg["start"])
                     out.append({"s": ws + off, "e": we + off, "w": w["w"], "p": sg["path"], "i": i})
-            off += d - td
-        return out, off + td
+        return out, total
+
+    def read_settings_light(self):
+        """Just what montage timing needs (cheap)."""
+        st = E.Settings()
+        st.transition = self.trans_cb.currentData()
+        st.transition_dur = float(self.trans_dur.currentData())
+        return st
 
     def cap_lines_ctx(self):
         n = int(self.cap_style.get("words", 4))

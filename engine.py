@@ -1232,7 +1232,23 @@ def slow_pieces(fx: dict, A: float, B: float) -> list:
 
 def seg_fx(seg: dict) -> dict:
     fx = dict(seg.get("fx") or {})
-    return fx if any(fx.get(k) for k in ("zoom", "shake", "flash", "slow")) else {}
+    return fx if any(fx.get(k) for k in FX_KEYS) else {}
+
+
+FX_KEYS = ("zoom", "shake", "flash", "slow", "glitch", "rgb", "bw", "blur", "zoomout")
+
+
+def seg_range(seg: dict):
+    """The part of the shot the effects apply to (segment-local seconds), or None."""
+    fx = seg.get("fx") or {}
+    r = fx.get("range")
+    if not r or len(r) != 2:
+        return None
+    st = float(seg["start"])
+    d = max(0.2, float(seg["end"]) - st)
+    a, b = sorted((float(r[0]) - st, float(r[1]) - st))
+    a, b = max(0.0, a), min(d, b)
+    return (a, b) if b - a >= 0.15 else None
 
 
 def seg_timing(seg: dict) -> tuple[float, float, float, float]:
@@ -1240,12 +1256,18 @@ def seg_timing(seg: dict) -> tuple[float, float, float, float]:
     d = max(0.2, float(seg["end"]) - float(seg["start"]))
     fx = seg_fx(seg)
     at = fx.get("at")
+    rg = seg_range(seg)
     t0 = (float(at) - float(seg["start"])) if at is not None else d * 0.6
+    if rg and not (rg[0] <= t0 <= rg[1]):
+        t0 = rg[0] + 0.4 * (rg[1] - rg[0])
     t0 = min(max(0.1, t0), d - 0.1)
     if not fx.get("slow"):
         return t0, t0, t0, 0.0
-    ln = min(6.0, max(0.3, float(fx.get("slow_len") or 1.1)))
-    A, B = max(0.0, t0 - 0.4 * ln), min(d, t0 + 0.6 * ln)
+    if rg:
+        A, B = rg
+    else:
+        ln = min(6.0, max(0.3, float(fx.get("slow_len") or 1.1)))
+        A, B = max(0.0, t0 - 0.4 * ln), min(d, t0 + 0.6 * ln)
     out = sum((x1 - x0) / sp for x0, x1, sp in slow_pieces(fx, A, B))
     return t0, A, B, out - (B - A)
 
@@ -1323,17 +1345,41 @@ def _fx_parts(i: int, seg: dict, d: float, F: int, TW: int, TH: int) -> tuple[li
         v, a = f"{v}s", f"{a}s"
         t0 = _seg_out_local(seg, t0)
         d = d + extra
+    rg = seg_range(seg)
+    if rg:   # effects cover exactly the chosen part (output time)
+        R0, R1 = _seg_out_local(seg, rg[0]), _seg_out_local(seg, rg[1])
+        ramp = _f(min(0.25, (R1 - R0) / 3))
+        env = f"max(0,min(1,min((it-{_f(R0)})/{ramp},({_f(R1)}-it)/{ramp})))"
+        t0 = R0
     chain = []
-    if fx.get("zoom") or fx.get("shake"):
+    W0, W1 = (R0, R1) if rg else (max(0.0, t0 - 0.12), t0 + 0.45)
+    if fx.get("zoom") or fx.get("shake") or fx.get("zoomout"):
         base = 1.08 if fx.get("shake") else 1.0
         T = _f(t0)
-        z = f"{base}" + (f"+0.3*exp(-pow((it-{T})/0.22,2))" if fx.get("zoom") else "")
+        zenv = env if rg else f"exp(-pow((it-{T})/0.22,2))"
+        senv = env if rg else f"exp(-pow((it-{T})/0.4,2))"
+        z = f"{base}" + (f"+{0.22 if rg else 0.3}*{zenv}" if fx.get("zoom") else "")
+        if fx.get("zoomout"):     # starts pushed in, pulls back out across the part
+            z += f"+0.35*(1-max(0,min(1,(it-{_f(W0)})/{_f(max(0.2, W1 - W0))})))*between(it,{_f(W0 - 0.001)},{_f(W1)})"
         sx = sy = ""
         if fx.get("shake"):
-            sx = f"+iw*0.022*sin(it*63)*exp(-pow((it-{T})/0.4,2))"
-            sy = f"+ih*0.018*cos(it*71)*exp(-pow((it-{T})/0.4,2))"
+            sx = f"+iw*0.022*sin(it*63)*{senv}"
+            sy = f"+ih*0.018*cos(it*71)*{senv}"
         chain.append(f"zoompan=z='{z}':x='iw/2-(iw/zoom/2){sx}':y='ih/2-(ih/zoom/2){sy}':"
                      f"d=1:s={TW}x{TH}:fps={F}")
+    win = f"between(t,{_f(W0)},{_f(W1)})"
+    px = max(2, int(TW / 110))
+    if fx.get("bw"):
+        chain.append(f"hue=s=0:enable='{win}'")
+    if fx.get("blur"):
+        chain.append(f"gblur=sigma={max(4, TW // 160)}:steps=2:enable='{win}'")
+    if fx.get("rgb"):
+        chain.append(f"rgbashift=rh=-{px}:bh={px}:rv={px // 2}:enable='{win}'")
+    if fx.get("glitch"):          # flickering colour split + jitter bands + noise
+        flick = f"{win}*lt(mod(t*13,1),0.55)"
+        chain.append(f"rgbashift=rh=-{px * 3}:gh={px}:bh={px * 2}:bv=-{px}:enable='{flick}'")
+        chain.append(f"noise=alls=28:allf=t:enable='{flick}'")
+        chain.append(f"hue=h=60*sin(t*40):enable='{win}*lt(mod(t*7,1),0.3)'")
     if fx.get("flash"):
         T0, T1, T2 = _f(t0), _f(t0 + 0.05), _f(t0 + 0.14)
         chain.append(f"drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=fill:enable='between(t,{T0},{T1})'")
@@ -1354,6 +1400,30 @@ def out_dims(s: Settings, info: MediaInfo) -> tuple[int, int]:
             return t, _even(h * t / w)
         return _even(w * t / h), t
     return _even(w), _even(h)
+
+
+def seg_transition(segments: list, i: int, s) -> str:
+    """Transition between shot i and i+1: the shot's own choice, else the montage default ('' = cut)."""
+    own = (segments[i].get("tr") if i < len(segments) else None)
+    tr = s.transition if own in (None, "", "default") else own
+    return tr if tr in TRANSITIONS[1:] else ""
+
+
+def montage_offsets(segments: list, durs: list, s) -> tuple[list, float]:
+    """Where each shot starts in the final montage (after transitions) and the total length."""
+    n = len(durs)
+    if not n:
+        return [], 0.0
+    td = min(float(s.transition_dur), min(durs) / 2.5) if n > 1 else 0
+    starts, acc = [0.0], durs[0]
+    for i in range(1, n):
+        if td >= 0.05 and seg_transition(segments, i - 1, s):
+            starts.append(acc - td)
+            acc += durs[i] - td
+        else:
+            starts.append(acc)
+            acc += durs[i]
+    return starts, acc
 
 
 def montage_command(segments: list[dict], s: Settings, dst: str,
@@ -1395,16 +1465,23 @@ def montage_command(segments: list[dict], s: Settings, dst: str,
     if n == 1:
         parts.append("[v0]null[vout];[a0]anull[amain]")
         total = durs[0]
-    elif s.transition in TRANSITIONS[1:] and td >= 0.05:
+    elif n > 1 and td >= 0.05 and any(seg_transition(segments, i, s) for i in range(n - 1)):
         vprev, aprev, acc = "v0", "a0", durs[0]
         for i in range(1, n):
-            off = acc - td
             vo, ao = ("vout", "amain") if i == n - 1 else (f"xv{i}", f"xa{i}")
-            tr = _RANDOM_POOL[(i * 7 + n) % len(_RANDOM_POOL)] if s.transition == "random" else s.transition
-            parts.append(f"[{vprev}][v{i}]xfade=transition={tr}:duration={_f(td)}:"
-                         f"offset={_f(off)}[{vo}]")
-            parts.append(f"[{aprev}][a{i}]acrossfade=d={_f(td)}[{ao}]")
-            vprev, aprev, acc = vo, ao, acc + durs[i] - td
+            tr = seg_transition(segments, i - 1, s)
+            if tr == "random":
+                tr = _RANDOM_POOL[(i * 7 + n) % len(_RANDOM_POOL)]
+            if tr:
+                parts.append(f"[{vprev}]fps={F},settb=1/{F}[{vo}p];[v{i}]fps={F},settb=1/{F}[{vo}q];"
+                             f"[{vo}p][{vo}q]xfade=transition={tr}:duration={_f(td)}:offset={_f(acc - td)}[{vo}]")
+                parts.append(f"[{aprev}][a{i}]acrossfade=d={_f(td)}[{ao}]")
+                acc += durs[i] - td
+            else:          # a straight cut between these two shots
+                parts.append(f"[{vprev}]fps={F},settb=1/{F}[{vo}p];[v{i}]fps={F},settb=1/{F}[{vo}q];"
+                             f"[{vo}p][{aprev}][{vo}q][a{i}]concat=n=2:v=1:a=1[{vo}][{ao}]")
+                acc += durs[i]
+            vprev, aprev = vo, ao
         total = acc
     else:
         ins = "".join(f"[v{i}][a{i}]" for i in range(n))
