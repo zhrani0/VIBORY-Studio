@@ -450,10 +450,12 @@ RESHADE_PRESETS = {
     "cinematic": dict(detail=0.35, clarity=0.40, hdr=0.45, bloom=0.45, vignette=0.45, grain=3, chroma=1.2, sat=0.98,
                       grade="teal"),
     "pro":       dict(detail=0.85, clarity=0.60, hdr=0.25, bloom=0.0, vignette=0.0, grain=0, chroma=0, sat=1.22, grade=""),
+    "softglow":  dict(detail=0.8, clarity=0.35, hdr=0.0, bloom=0.0, vignette=0.0, grain=0, chroma=0, sat=1.38,
+                      grade="pastel", expo=0.6, orton=0.8, smooth=0.6, vib=0.6),
     "dream":     dict(detail=0.20, clarity=0.15, hdr=0.35, bloom=0.80, vignette=0.30, grain=2, chroma=0.6, sat=1.08,
                       grade="warm"),
 }
-RESHADE_NAMES = [("", "بدون"), ("clean", "واقعي نظيف"), ("hdr", "HDR قوي"), ("cinematic", "سينمائي"),
+RESHADE_NAMES = [("", "بدون"), ("softglow", "سوفت جلو ✨"), ("clean", "واقعي نظيف"), ("hdr", "HDR قوي"), ("cinematic", "سينمائي"),
                  ("pro", "تنافسي حاد"), ("dream", "توهج حالم")]
 
 
@@ -465,6 +467,22 @@ def _reshade(g: _Graph, cur: str, preset: str, k: float, w: int, h: int) -> str:
         return cur
     k = min(1.5, max(0.0, k))
     qw, qh = _even(w / 4), _even(h / 4)
+    if P.get("smooth"):       # skin-like smoothing: flattens compression noise, keeps edges
+        sm = P["smooth"] * k
+        cur = g.add(cur, f"hqdn3d={_f(3 * sm)}:{_f(2 * sm)}:{_f(4 * sm)}:{_f(3 * sm)}")
+    if P.get("expo"):         # bright, open exposure (mids & shadows up, highlights kept)
+        e = 0.12 * P["expo"] * k
+        cur = g.add(cur, f"curves=all='0/0 0.12/{_f(0.12 + e * 0.4)} 0.4/{_f(0.4 + e)} 0.7/{_f(0.7 + e * 0.6)} 1/1'")
+    if P.get("orton"):        # Orton glow: a soft, brightened copy screened on top
+        cur = g.add(cur, "format=gbrp")
+        a, b, bl, o = g.label("oa"), g.label("ob"), g.label("obl"), g.label("oo")
+        g.raw(f"[{cur}]split[{a}][{b}]")
+        g.raw(f"[{b}]scale={_even(w / 2)}:{_even(h / 2)}:flags=bilinear,curves=all='0/0 0.4/0.05 0.75/0.6 1/1',"
+              f"eq=saturation=1.3,gblur=sigma=8,scale={w}:{h}:flags=bicubic[{bl}]")
+        g.raw(f"[{a}][{bl}]blend=all_mode=screen:all_opacity={_f(min(0.95, 0.75 * P['orton'] * k))}[{o}]")
+        cur = o
+    if P.get("vib"):
+        cur = g.add(cur, f"vibrance=intensity={_f(P['vib'] * k)}")
     if P["hdr"] > 0:          # FakeHDR: local tonemapping against a wide blur + lifted shadows / rolled highlights
         a, b, bl, o = g.label("ha"), g.label("hb"), g.label("hbl"), g.label("ho")
         cur = g.add(cur, "format=gbrp")
@@ -488,6 +506,9 @@ def _reshade(g: _Graph, cur: str, preset: str, k: float, w: int, h: int) -> str:
     if grade == "teal":
         t = 0.06 * k
         cur = g.add(cur, f"colorbalance=rs={_f(-t)}:bs={_f(t)}:rh={_f(t)}:bh={_f(-t * 0.8)}")
+    elif grade == "pastel":    # cyan skies, warm highlights, soft lifted blacks
+        t = 0.05 * k
+        cur = g.add(cur, f"colorbalance=bs={_f(t * 0.5)}:gs={_f(t * 0.3)}:bm={_f(t * 0.3)}:rh={_f(t * 0.5)}:gh={_f(t * 0.2)}")
     elif grade == "warm":
         t = 0.05 * k
         cur = g.add(cur, f"colorbalance=rm={_f(t)}:bm={_f(-t)}:rh={_f(t * 0.6)}")

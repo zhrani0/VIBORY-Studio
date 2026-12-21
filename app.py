@@ -56,7 +56,7 @@ except Exception:  # noqa
 APP_NAME = "NOVA Studio"
 APP_LATIN = "NOVA Studio"
 DATA_NAME = "Saql Studio"   # keeps your saved settings/presets from older versions
-VERSION = "2.2"
+VERSION = "2.3"
 GITHUB_REPO = "zhrani0/VIBORY-Studio"
 VIDEO_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".m4v", ".ts"}
 
